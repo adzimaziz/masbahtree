@@ -6,5 +6,7 @@
   "assets": { "directory": "./public" },
   // Tiada database_id: Cloudflare cipta pangkalan data semasa deploy pertama.
   "d1_databases": [{ "binding": "DB", "database_name": "masbahtree" }],
+  // Preview bagi pull request sengaja tidak diberi pangkalan data atau PIN keluarga.
+  "previews": {},
   "observability": { "enabled": true }
 }
