@@ -1,6 +1,8 @@
 /**
  * Tiga level PIN. Untuk ubah siapa boleh buat apa, tukar senarai `can` sahaja.
  * Semua level boleh tengok; senarai kosong bermaksud tengok sahaja.
+ * Link yang dihantar admin atau anak-anak membenarkan penerima ubah nama, gambar, no telefon,
+ * alamat dan nota pada satu halaman itu sahaja, walaupun dengan PIN ahli.
  *
  * - add: tambah ahli, dan buang ahli yang dia sendiri tambah
  * - edit: ubah hubungan dan tahun lahir

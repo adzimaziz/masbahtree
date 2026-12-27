@@ -1,4 +1,4 @@
-import { clearCookie, login, readSession } from './auth.js';
+import { clearCookie, hasLinkKey, linkKey, login, readSession } from './auth.js';
 import { prepare } from './db.js';
 import { checkPerson, upperName } from './people.js';
 import { pinsReady } from './roles.js';
@@ -14,9 +14,13 @@ const NEEDS = {
   'DELETE people/:id': 'add',
   'PUT people/:id': 'rename',
   'PUT people/:id/photo': 'portrait',
+  'GET people/:id/link': 'rename',
   'POST album': 'album',
   'DELETE album/:id': 'album',
 };
+
+// Laluan yang juga terbuka kepada pemegang link untuk ahli itu.
+const LINKED = new Set(['PUT people/:id', 'PUT people/:id/photo']);
 
 const json = (data, status = 200, headers = {}) =>
   Response.json(data, { status, headers: { 'Cache-Control': 'no-store', ...headers } });
@@ -57,7 +61,9 @@ async function api(request, env, url) {
   if (!me) return fail('Masukkan PIN dahulu.', 401);
 
   const needed = NEEDS[route];
-  if (needed && !me.can.includes(needed)) return fail('PIN anda tidak dibenarkan buat perkara ini.', 403);
+  if (needed && !me.can.includes(needed) && !(LINKED.has(route) && (await hasLinkKey(request, secret, id)))) {
+    return fail('PIN anda tidak dibenarkan buat perkara ini.', 403);
+  }
 
   switch (route) {
     case 'GET state':
@@ -70,6 +76,8 @@ async function api(request, env, url) {
       return removePerson(env, me, id);
     case 'PUT people/:id/photo':
       return setPortrait(request, env, me, id);
+    case 'GET people/:id/link':
+      return json({ key: await linkKey(secret, id) });
     case 'POST album':
       return addToAlbum(request, env, me);
     case 'DELETE album/:id':

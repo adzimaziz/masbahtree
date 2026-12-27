@@ -31,7 +31,7 @@ Untuk tukar PIN, ubah secret yang sama. Semua yang masuk dengan PIN lama perlu m
 | Tambah gambar album | Ya | Ya | Tidak |
 | Buang ahli atau gambar | Semua | Yang ditambah dari phone sendiri | Tidak |
 
-Setiap ahli ada link sendiri. Buka ahli itu dan tekan **Hantar link halaman ini**. Penerima masih perlu masukkan PIN, kemudian terus sampai ke halaman itu.
+Admin dan anak-anak boleh buka seorang ahli dan tekan **Hantar link halaman ini**. Penerima masukkan `AHLI_PIN`, kemudian boleh ubah nama, gambar, no telefon, alamat dan nota pada halaman itu sahaja. Link itu ditandatangani oleh server, jadi tidak boleh direka untuk orang lain. Sesiapa yang dapat link itu dan ada PIN boleh mengubah halaman tersebut.
 
 Kebenaran setiap level ada dalam `src/roles.js`.
 
