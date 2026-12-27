@@ -1,6 +1,6 @@
 import { esc, hero, icon, initials, photoUrl } from './art.js';
 import { shrink } from './photo.js';
-import { layout } from './tree.js';
+import { family, layout, parentsOf } from './tree.js';
 
 const PIN_LENGTH = 6;
 const EMPTY = { role: null, can: [], people: [], album: [] };
@@ -117,7 +117,8 @@ const face = (p) => avatar(p.photo && photoUrl(p.photo), p.name);
 
 function relation(p) {
   if (person(p.spouse)) return `Pasangan ${person(p.spouse).name}`;
-  if (person(p.parent)) return `Anak ${person(p.parent).name}`;
+  const parents = parentsOf(app.data.people, p);
+  if (parents.length) return `Anak ${parents.map((q) => q.name).join(' dan ')}`;
   return 'Generasi pertama';
 }
 
@@ -128,6 +129,19 @@ const matches = () => {
   const found = app.data.people.filter((p) => p.name.toLowerCase().includes(app.query.toLowerCase()));
   return found.map(row).join('') || '<p>Tiada nama yang sepadan.</p>';
 };
+
+/** Setiap perkahwinan mempunyai warna garisan sendiri. */
+function drawLines(lines) {
+  const tones = new Map();
+  for (const [a, b, c, d, tone] of lines) tones.set(tone, `${tones.get(tone) ?? ''}M${a} ${b}L${c} ${d}`);
+  return [...tones].map(([tone, d]) => `<path class="tone-${tone % 5}" d="${d}"/>`).join('');
+}
+
+/** Kecilkan huruf jika satu perkataan terlalu panjang untuk sebaris. */
+function labelSize(name) {
+  const longest = Math.max(...name.split(' ').map((word) => word.length));
+  return longest > 10 ? ` style="font-size:${Math.max(8, 130 / longest).toFixed(1)}px"` : '';
+}
 
 const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 
@@ -179,8 +193,8 @@ const screens = {
 <button class="btn light" data-zoom="fit">Muat skrin</button></div>
 <div class="card tree" id="tree" data-width="${width}"><div style="width:${width * app.zoom}px;height:${height * app.zoom}px">
 <div class="canvas" style="width:${width}px;height:${height}px;transform:scale(${app.zoom})">
-<svg width="${width}" height="${height}" aria-hidden="true"><path d="${lines.map(([a, b, c, d]) => `M${a} ${b}L${c} ${d}`).join('')}"/></svg>
-${nodes.map((n) => `<button class="node" data-person="${esc(n.person.id)}" style="left:${n.x}px;top:${n.y}px">${face(n.person)}<span class="label">${esc(n.person.name)}</span></button>`).join('')}
+<svg width="${width}" height="${height}" aria-hidden="true">${drawLines(lines)}</svg>
+${nodes.map((n) => `<button class="node" data-person="${esc(n.person.id)}" style="left:${n.x}px;top:${n.y}px">${face(n.person)}<span class="label"${labelSize(n.person.name)}>${esc(n.person.name)}</span></button>`).join('')}
 </div></div></div>`;
   },
 
@@ -339,11 +353,37 @@ function openForm(p) {
   const first = !app.data.people.length;
   app.form = p
     ? { ...p, kind: p.spouse ? 'pasangan' : p.parent ? 'anak' : 'akar', who: p.spouse ?? p.parent ?? '' }
-    : { id: null, name: '', born: '', phone: '', address: '', note: '', photo: null, kind: first ? 'akar' : 'anak', who: '' };
+    : { id: null, with: '', name: '', born: '', phone: '', address: '', note: '', photo: null, kind: first ? 'akar' : 'anak', who: '' };
+  if (p?.parent && person(p.parent)) {
+    const { hub, partners } = family(app.data.people, person(p.parent));
+    // Dengan dua pasangan atau lebih, borang bertanya ibu dan bapa secara berasingan.
+    if (partners.length > 1) Object.assign(app.form, { who: hub.id, with: p.parent === hub.id ? UNSURE : p.parent });
+  }
   drawForm();
   // Ambil awal supaya menu kongsi phone terus terbuka bila butang ditekan.
   if (p) fetchKey(p.id).catch(() => {});
 }
+
+const UNSURE = 'belum-pasti';
+const option = (value, label, selected) =>
+  `<option value="${esc(value)}" ${selected ? 'selected' : ''}>${esc(label)}</option>`;
+
+/** Bahagian borang yang memastikan anak atau pasangan disambung kepada orang yang betul. */
+function partnerField(f) {
+  const chosen = f.kind !== 'akar' && person(f.who);
+  if (!chosen) return '';
+  const { hub, partners } = family(app.data.people, chosen);
+  const say = (text) => `<p class="soft" style="margin-top:8px">${esc(text)}</p>`;
+  if (f.kind === 'pasangan') {
+    return chosen === hub ? '' : say(`${chosen.name} disambung melalui ${hub.name}, jadi ahli ini akan jadi pasangan ${hub.name}.`);
+  }
+  if (chosen !== hub) return say(`Ibu bapa: ${hub.name} dan ${chosen.name}`);
+  if (partners.length < 2) return partners.length ? say(`Ibu bapa: ${hub.name} dan ${partners[0].name}`) : '';
+  return `<label for="with">Dengan pasangan mana<select id="with" required>${option('', 'Pilih pasangan', !f.with)}${partners.map((p) => option(p.id, p.name, f.with === p.id)).join('')}${option(UNSURE, 'Belum pasti', f.with === UNSURE)}</select></label>`;
+}
+
+/** Anak disambung kepada pasangan yang dipilih; itu yang menentukan perkahwinannya. */
+const parentId = (f) => (f.with && f.with !== UNSURE ? f.with : f.who);
 
 function drawForm() {
   const f = app.form;
@@ -356,11 +396,10 @@ function drawForm() {
     ['pasangan', 'Pasangan kepada'],
     ['akar', 'Generasi pertama atau belum pasti'],
   ];
-  const option = (value, label, selected) =>
-    `<option value="${esc(value)}" ${selected ? 'selected' : ''}>${esc(label)}</option>`;
   const details = full
     ? `<label for="kind">Hubungan<select id="kind">${kinds.map(([v, t]) => option(v, t, f.kind === v)).join('')}</select></label>
 <label for="who" ${f.kind === 'akar' ? 'hidden' : ''}>Siapa<select id="who" ${f.kind === 'akar' ? '' : 'required'}>${option('', 'Pilih nama', !f.who)}${choices.map((p) => option(p.id, p.name, f.who === p.id)).join('')}</select></label>
+<div id="partner">${partnerField(f)}</div>
 <label for="born">Tahun lahir (tak wajib)<input id="born" type="number" inputmode="numeric" min="1800" max="${new Date().getFullYear()}" value="${esc(f.born)}"></label>`
     : `<p class="soft" style="margin-top:14px">${esc(relation(f))}${f.born ? `, lahir ${esc(f.born)}` : ''}</p>`;
   openSheet(`<form id="person-form"><h2 id="sheet-title">${f.id ? 'Maklumat ahli' : 'Tambah ahli'}</h2>
@@ -388,7 +427,7 @@ async function savePerson() {
       phone: f.phone,
       address: f.address,
       note: f.note,
-      parent: f.kind === 'anak' ? f.who : null,
+      parent: f.kind === 'anak' ? parentId(f) : null,
       spouse: f.kind === 'pasangan' ? f.who : null,
       version: f.version,
     }, app.keys[f.id]);
@@ -560,12 +599,16 @@ document.addEventListener('input', ({ target }) => {
   if (target.id === 'search') {
     app.query = target.value;
     $('#results').innerHTML = matches();
-  } else if (app.form && ['name', 'kind', 'who', 'born', 'phone', 'address', 'note'].includes(target.id)) {
+  } else if (app.form && ['name', 'kind', 'who', 'with', 'born', 'phone', 'address', 'note'].includes(target.id)) {
     app.form[target.id] = target.value;
     if (target.id === 'kind') {
       const root = target.value === 'akar';
       $('label[for=who]').hidden = root;
       $('#who').required = !root;
+    }
+    if (target.id === 'kind' || target.id === 'who') {
+      app.form.with = '';
+      $('#partner').innerHTML = partnerField(app.form);
     }
   }
 });

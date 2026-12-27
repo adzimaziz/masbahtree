@@ -122,7 +122,7 @@ async function addPerson(request, env, me) {
   const { value, error } = checkPerson(await body(request), people);
   if (error) return fail(error, 400);
   const id = crypto.randomUUID();
-  await env.DB.prepare(
+  const insert = env.DB.prepare(
     `INSERT INTO people (id, name, born, parent, spouse, phone, address, note, owner, created)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   )
@@ -137,9 +137,21 @@ async function addPerson(request, env, me) {
       value.note,
       me.id,
       Date.now(),
-    )
-    .run();
+    );
+  await env.DB.batch([insert, ...keepFirstMarriage(env, people, value.spouse)]);
   return json({ id }, 201);
+}
+
+/**
+ * Apabila seseorang mendapat pasangan kedua, anak sedia ada kekal sebagai anak pasangan pertama,
+ * seperti yang dilukis dalam pokok sebelum itu.
+ */
+function keepFirstMarriage(env, people, hub) {
+  const partners = people.filter((p) => hub && p.spouse === hub);
+  if (partners.length !== 1) return [];
+  return [
+    env.DB.prepare('UPDATE people SET parent = ?, version = version + 1 WHERE parent = ?').bind(partners[0].id, hub),
+  ];
 }
 
 async function editPerson(request, env, me, id) {
@@ -172,6 +184,10 @@ async function editPerson(request, env, me, id) {
     )
     .run();
   if (!saved.meta.changes) return fail('Orang lain baru ubah maklumat ini. Buka semula dan cuba lagi.', 409);
+  if (value.spouse !== current.spouse) {
+    const pinned = keepFirstMarriage(env, people, value.spouse);
+    if (pinned.length) await env.DB.batch(pinned);
+  }
   return json({ id });
 }
 

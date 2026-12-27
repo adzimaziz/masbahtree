@@ -1,15 +1,50 @@
-export const COLUMN = 104;
-export const ROW = 150;
+export const COLUMN = 120;
+export const ROW = 170;
 export const AVATAR = 64;
 const PAD = 16;
 const CENTRE = PAD + AVATAR / 2;
-const BAR = ROW - 12;
+const BAR = 156;
+// Garisan anak setiap perkahwinan berada pada tahap sendiri di antara dua ketinggian ini.
+const BAR_TOP = 144;
+const BAR_STEP = 8;
+const BAR_ROOM = 32;
+const ARC = 6;
+
+/** Orang yang berkahwin dengan `person`, atau dengan pasangannya jika dia sendiri yang disambung. */
+export function family(people, person) {
+  const hub = people.find((p) => p.id === person.spouse) ?? person;
+  return { hub, partners: people.filter((p) => p.spouse === hub.id && p.id !== hub.id) };
+}
+
+/** Ibu bapa yang diketahui. `parent` pasangan bermaksud anak daripada perkahwinan itu. */
+export function parentsOf(people, person) {
+  const parent = people.find((p) => p.id === person.parent);
+  if (!parent) return [];
+  const { hub, partners } = family(people, parent);
+  if (parent !== hub) return [hub, parent];
+  return partners.length === 1 ? [hub, partners[0]] : [hub];
+}
 
 /**
- * Susun ahli dalam pokok. Pasangan duduk sebelah-menyebelah, dan anak di bawah
- * pertengahan ibu bapa.
+ * Susun kumpulan anak dari garisan paling atas ke paling bawah. Kumpulan yang anaknya berada di
+ * bawah ibu bapa lain mesti lebih rendah, supaya garisan menegak kedua-duanya tidak bertindih.
+ */
+function stack(groups) {
+  const covers = (a, b) => Math.min(a.x, ...a.anchors) <= b.x && Math.max(a.x, ...a.anchors) >= b.x;
+  const left = [...groups];
+  const order = [];
+  while (left.length) {
+    const next = left.findIndex((a) => !left.some((b) => b !== a && covers(a, b)));
+    order.push(...left.splice(Math.max(next, 0), 1));
+  }
+  return order;
+}
+
+/**
+ * Susun ahli dalam pokok. Pasangan pertama di sebelah, dan jika ada dua atau lebih, orang itu
+ * duduk di tengah. Anak setiap perkahwinan berada di bawah pasangan masing-masing.
  * @returns {{width: number, height: number, nodes: {person: object, x: number, y: number}[], lines: number[][]}}
- *   x ialah tengah lajur. Setiap garisan ialah [x1, y1, x2, y2].
+ *   x ialah tengah lajur. Setiap garisan ialah [x1, y1, x2, y2, nomborPerkahwinan].
  */
 export function layout(people) {
   const ids = new Set(people.map((p) => p.id));
@@ -19,45 +54,91 @@ export function layout(people) {
     placed.add(person.id);
     const partners = people.filter((p) => p.spouse === person.id && !placed.has(p.id));
     partners.forEach((p) => placed.add(p.id));
-    const couple = [person, ...partners];
-    const coupleIds = new Set(couple.map((p) => p.id));
-
-    const branches = [];
-    for (const child of people) {
-      if (coupleIds.has(child.parent) && !placed.has(child.id)) branches.push(place(child, depth + 1));
-    }
-
-    const coupleWidth = couple.length * COLUMN;
-    const branchWidth = branches.reduce((sum, b) => sum + b.width, 0);
-    const width = Math.max(coupleWidth, branchWidth);
-    const middle = width / 2;
+    const many = partners.length > 1;
     const top = depth * ROW;
-    const first = middle - coupleWidth / 2 + COLUMN / 2;
-    const nodes = couple.map((p, i) => ({ person: p, x: first + i * COLUMN, y: top + PAD }));
-    const lines = [];
-    if (partners.length) lines.push([first, top + CENTRE, first + coupleWidth - COLUMN, top + CENTRE]);
 
-    let left = (width - branchWidth) / 2;
-    const anchors = [];
-    for (const branch of branches) {
-      nodes.push(...branch.nodes.map((n) => ({ ...n, x: n.x + left })));
-      lines.push(...branch.lines.map(([a, b, c, d]) => [a + left, b, c + left, d]));
-      anchors.push(branch.anchor + left);
-      left += branch.width;
+    // Pasangan berselang kiri dan kanan apabila lebih daripada seorang.
+    const left = many ? partners.filter((_, i) => i % 2 === 0).reverse() : [];
+    const right = many ? partners.filter((_, i) => i % 2 === 1) : partners;
+    const couple = [...left, person, ...right];
+    const xOf = new Map(couple.map((p, i) => [p.id, COLUMN / 2 + i * COLUMN]));
+    const hubX = xOf.get(person.id);
+    const nodes = couple.map((p) => ({ person: p, x: xOf.get(p.id), y: top + PAD }));
+    const lines = [];
+
+    const marriages = partners.map((partner, tone) => {
+      const x = xOf.get(partner.id);
+      const near = Math.abs(x - hubX) === COLUMN;
+      if (near) {
+        lines.push([hubX, top + CENTRE, x, top + CENTRE, tone]);
+      } else {
+        // Garisan melepasi atas pasangan lain, bukan melaluinya.
+        const start = hubX + Math.sign(x - hubX) * 18;
+        lines.push([start, top + CENTRE, start, top + ARC, tone]);
+        lines.push([start, top + ARC, x, top + ARC, tone]);
+        lines.push([x, top + ARC, x, top + CENTRE, tone]);
+      }
+      const parents = many ? [partner.id] : [person.id, partner.id];
+      return { parents, x: near ? (x + hubX) / 2 : x, from: top + CENTRE, tone };
+    });
+    // Anak yang pasangan ibu atau bapanya belum dipilih, atau tiada.
+    if (partners.length !== 1) {
+      marriages.push({ parents: [person.id], x: hubX, from: top + CENTRE, tone: many ? partners.length : 0 });
     }
-    if (anchors.length) {
-      const bar = top + BAR;
-      lines.push([middle, top + (partners.length ? CENTRE : PAD + AVATAR), middle, bar]);
-      lines.push([Math.min(middle, ...anchors), bar, Math.max(middle, ...anchors), bar]);
-      for (const x of anchors) lines.push([x, bar, x, top + ROW + PAD]);
+
+    const groups = marriages
+      .sort((a, b) => a.x - b.x)
+      .map((marriage) => {
+        const branches = [];
+        for (const child of people) {
+          if (marriage.parents.includes(child.parent) && !placed.has(child.id)) branches.push(place(child, depth + 1));
+        }
+        return { ...marriage, branches, width: branches.reduce((sum, b) => sum + b.width, 0) };
+      })
+      .filter((group) => group.branches.length);
+
+    // Kumpulan anak disusun rapat, dan dialihkan supaya sedekat mungkin dengan ibu bapa mereka.
+    let offset = 0;
+    let drift = 0;
+    for (const group of groups) {
+      drift += group.x - (offset + group.width / 2);
+      offset += group.width;
     }
-    return { width, anchor: first, nodes, lines };
+    let cursor = groups.length ? drift / groups.length : 0;
+    const start = Math.min(0, cursor);
+    const width = Math.max(couple.length * COLUMN, cursor + offset) - start;
+
+    for (const group of groups) {
+      group.anchors = [];
+      for (const branch of group.branches) {
+        nodes.push(...branch.nodes.map((n) => ({ ...n, x: n.x + cursor })));
+        lines.push(...branch.lines.map(([a, b, c, d, tone]) => [a + cursor, b, c + cursor, d, tone]));
+        group.anchors.push(branch.anchor + cursor);
+        cursor += branch.width;
+      }
+    }
+    const levels = stack(groups);
+    levels.forEach((group, i) => {
+      const { anchors } = group;
+      const step = Math.min(BAR_STEP, BAR_ROOM / (levels.length - 1));
+      const bar = top + (levels.length > 1 ? BAR_TOP + i * step : BAR);
+      lines.push([group.x, group.from, group.x, bar, group.tone]);
+      lines.push([Math.min(group.x, ...anchors), bar, Math.max(group.x, ...anchors), bar, group.tone]);
+      for (const x of anchors) lines.push([x, bar, x, top + ROW + PAD, group.tone]);
+    });
+
+    return {
+      width,
+      anchor: hubX - start,
+      nodes: nodes.map((n) => ({ ...n, x: n.x - start })),
+      lines: lines.map(([a, b, c, d, tone]) => [a - start, b, c - start, d, tone]),
+    };
   };
 
   const result = { width: 0, height: 0, nodes: [], lines: [] };
   const append = (branch) => {
     result.nodes.push(...branch.nodes.map((n) => ({ ...n, x: n.x + result.width })));
-    result.lines.push(...branch.lines.map(([a, b, c, d]) => [a + result.width, b, c + result.width, d]));
+    result.lines.push(...branch.lines.map(([a, b, c, d, tone]) => [a + result.width, b, c + result.width, d, tone]));
     result.width += branch.width;
   };
   for (const p of people) if (!ids.has(p.parent) && !ids.has(p.spouse)) append(place(p, 0));

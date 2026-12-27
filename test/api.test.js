@@ -177,6 +177,20 @@ test('a sent link lets the third level edit that one page, and nothing else', as
   assert.equal((await client()('PUT', `people/${id}`, { name: 'Lain', version: 2 }, link)).status, 401);
 });
 
+test('a second marriage keeps earlier children with the first spouse', async () => {
+  const call = await member();
+  const nasir = await add(call, { name: 'Nasir' });
+  const liza = await add(call, { name: 'Liza', spouse: nasir });
+  const child = await add(call, { name: 'Anak', parent: nasir });
+  const other = await add(call, { name: 'Kedua', spouse: nasir });
+  const unsure = await add(call, { name: 'Belum pasti', parent: nasir });
+  const second = await add(call, { name: 'Anak kedua', parent: other });
+  await add(call, { name: 'Ketiga', spouse: nasir });
+  const { people } = (await call('GET', 'state')).data;
+  const parent = (id) => people.find((p) => p.id === id).parent;
+  assert.deepEqual([parent(child), parent(unsure), parent(second)], [liza, nasir, other]);
+});
+
 test('signing in again with a lower PIN drops the higher rights', async () => {
   const call = await member();
   const id = await add(call, { name: 'Ayah' });

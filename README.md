@@ -33,6 +33,8 @@ Untuk tukar PIN, ubah secret yang sama. Semua yang masuk dengan PIN lama perlu m
 
 Admin dan anak-anak boleh buka seorang ahli dan tekan **Hantar link halaman ini**. Penerima masukkan `AHLI_PIN`, kemudian boleh ubah nama, gambar, no telefon, alamat dan nota pada halaman itu sahaja. Link itu ditandatangani oleh server, jadi tidak boleh direka untuk orang lain. Sesiapa yang dapat link itu dan ada PIN boleh mengubah halaman tersebut.
 
+Kalau seseorang ada lebih daripada seorang pasangan, borang akan tanya anak itu daripada pasangan yang mana. Garisan setiap perkahwinan ada warna sendiri.
+
 Kebenaran setiap level ada dalam `src/roles.js`.
 
 - Ahli yang ada anak atau pasangan dalam pokok tidak boleh dibuang sebelum mereka dipindahkan.
