@@ -1,6 +1,6 @@
 import { esc, hero, icon, initials, photoUrl } from './art.js';
 import { shrink } from './photo.js';
-import { layout } from './tree.js';
+import { family, layout, parentsOf } from './tree.js';
 
 const PIN_LENGTH = 6;
 const EMPTY = { role: null, can: [], people: [], album: [] };
@@ -21,7 +21,26 @@ const app = {
   busy: false,
   form: null,
   installPrompt: null,
+  // Kunci link yang pernah dibuka di phone ini: { idAhli: kunci }.
+  keys: loadKeys(),
 };
+
+function loadKeys() {
+  try {
+    return JSON.parse(localStorage.getItem('kunci-link')) ?? {};
+  } catch {
+    return {};
+  }
+}
+
+function saveKeys(keys) {
+  app.keys = keys;
+  try {
+    localStorage.setItem('kunci-link', JSON.stringify(keys));
+  } catch {
+    // Tanpa storan, link perlu dibuka semula pada lawatan seterusnya.
+  }
+}
 
 /* ---------- Server ---------- */
 
@@ -32,13 +51,16 @@ class ApiError extends Error {
   }
 }
 
-async function api(method, path, body) {
+async function api(method, path, body, key) {
   const isBlob = body instanceof Blob;
+  const headers = {};
+  if (body && !isBlob) headers['Content-Type'] = 'application/json';
+  if (key) headers['X-Link-Key'] = key;
   let response;
   try {
     response = await fetch(`/api/${path}`, {
       method,
-      headers: body && !isBlob ? { 'Content-Type': 'application/json' } : undefined,
+      headers,
       body: body && !isBlob ? JSON.stringify(body) : body,
     });
   } catch {
@@ -68,6 +90,7 @@ function lock() {
   app.open = false;
   app.pin = '';
   app.data = EMPTY;
+  linkKeys.clear();
   closeSheet();
 }
 
@@ -94,7 +117,8 @@ const face = (p) => avatar(p.photo && photoUrl(p.photo), p.name);
 
 function relation(p) {
   if (person(p.spouse)) return `Pasangan ${person(p.spouse).name}`;
-  if (person(p.parent)) return `Anak ${person(p.parent).name}`;
+  const parents = parentsOf(app.data.people, p);
+  if (parents.length) return `Anak ${parents.map((q) => q.name).join(' dan ')}`;
   return 'Generasi pertama';
 }
 
@@ -105,6 +129,19 @@ const matches = () => {
   const found = app.data.people.filter((p) => p.name.toLowerCase().includes(app.query.toLowerCase()));
   return found.map(row).join('') || '<p>Tiada nama yang sepadan.</p>';
 };
+
+/** Setiap perkahwinan mempunyai warna garisan sendiri. */
+function drawLines(lines) {
+  const tones = new Map();
+  for (const [a, b, c, d, tone] of lines) tones.set(tone, `${tones.get(tone) ?? ''}M${a} ${b}L${c} ${d}`);
+  return [...tones].map(([tone, d]) => `<path class="tone-${tone % 5}" d="${d}"/>`).join('');
+}
+
+/** Kecilkan huruf jika satu perkataan terlalu panjang untuk sebaris. */
+function labelSize(name) {
+  const longest = Math.max(...name.split(' ').map((word) => word.length));
+  return longest > 10 ? ` style="font-size:${Math.max(8, 130 / longest).toFixed(1)}px"` : '';
+}
 
 const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 
@@ -127,7 +164,7 @@ const screens = {
     const withPhoto = people.filter((p) => p.photo).length;
     const newest = [...people].sort((a, b) => b.created - a.created).slice(0, 3);
     const share = `<div class="card"><div class="row"><span class="accent">${icon('ahli')}</span>
-<p>Sesiapa yang ada link dan PIN boleh masuk. ${can('rename') ? 'PIN ahli hanya boleh tengok.' : 'PIN anda untuk tengok sahaja.'}</p></div>
+<p>Sesiapa yang ada link dan PIN boleh masuk. ${can('rename') ? 'PIN ahli hanya boleh tengok.' : 'PIN anda untuk tengok, dan ubah halaman yang dihantar kepada anda sahaja.'}</p></div>
 <button class="btn light wide" data-do="share" style="margin-top:12px">Kongsi link</button></div>`;
     if (!people.length && !can('add')) {
       return `${hero()}<div class="card"><h3>Pokok masih kosong</h3>
@@ -156,8 +193,8 @@ const screens = {
 <button class="btn light" data-zoom="fit">Muat skrin</button></div>
 <div class="card tree" id="tree" data-width="${width}"><div style="width:${width * app.zoom}px;height:${height * app.zoom}px">
 <div class="canvas" style="width:${width}px;height:${height}px;transform:scale(${app.zoom})">
-<svg width="${width}" height="${height}" aria-hidden="true"><path d="${lines.map(([a, b, c, d]) => `M${a} ${b}L${c} ${d}`).join('')}"/></svg>
-${nodes.map((n) => `<button class="node" data-person="${esc(n.person.id)}" style="left:${n.x}px;top:${n.y}px">${face(n.person)}<span class="label">${esc(n.person.name)}</span></button>`).join('')}
+<svg width="${width}" height="${height}" aria-hidden="true">${drawLines(lines)}</svg>
+${nodes.map((n) => `<button class="node" data-person="${esc(n.person.id)}" style="left:${n.x}px;top:${n.y}px">${face(n.person)}<span class="label"${labelSize(n.person.name)}>${esc(n.person.name)}</span></button>`).join('')}
 </div></div></div>`;
   },
 
@@ -182,7 +219,7 @@ ${can('album') ? '<p class="soft" style="margin-top:6px">Tambah gambar ramai-ram
 };
 
 const pinScreen = () => `${hero()}<div class="card pin"><h2>Masukkan PIN</h2>
-${linkedId() ? '<p class="soft" style="margin-top:6px">Lepas ini terus ke halaman anda.</p>' : ''}
+${linked() ? '<p class="soft" style="margin-top:6px">Lepas ini terus ke halaman anda.</p>' : ''}
 <div class="dots" role="img" aria-label="${app.pin.length} daripada ${PIN_LENGTH} digit">${Array.from({ length: PIN_LENGTH }, (_, i) => `<i class="${i < app.pin.length ? 'on' : ''}"></i>`).join('')}</div>
 <p role="alert" class="accent">${esc(app.message)}</p>
 <div class="keys">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 0].map((n) => `<button data-key="${n}">${n}</button>`).join('')}<button data-key="padam">Padam</button></div></div>`;
@@ -236,15 +273,38 @@ async function shareLink(title, text, url) {
 /* ---------- Link terus ke halaman seseorang ---------- */
 
 const LINK = '#ahli-';
-const linkTo = (id) => `${location.origin}/${LINK}${id}`;
-const linkedId = () => (location.hash.startsWith(LINK) ? location.hash.slice(LINK.length) : null);
+const linkTo = (id, key) => `${location.origin}/${LINK}${id}${key ? `.${key}` : ''}`;
+const linked = () => (location.hash.startsWith(LINK) ? location.hash.slice(LINK.length).split('.') : null);
+
+/** Admin dan anak-anak menghantar link berkunci; ahli hanya boleh kongsi link untuk tengok. */
+const linkKeys = new Map();
+function fetchKey(id) {
+  if (!can('rename')) return Promise.resolve(null);
+  if (!linkKeys.has(id)) {
+    const job = api('GET', `people/${id}/link`).then(({ key }) => key);
+    job.catch(() => linkKeys.delete(id));
+    linkKeys.set(id, job);
+  }
+  return linkKeys.get(id);
+}
+
+async function sharePerson(id) {
+  try {
+    const key = await fetchKey(id);
+    const text = key ? 'Kemas kini nama dan gambar di sini' : 'Halaman dalam pokok keluarga kita';
+    await shareLink('Keluarga Masbah', text, linkTo(id, key));
+  } catch (error) {
+    report(error);
+  }
+}
 
 /** Buka halaman orang dalam link, selepas PIN diterima. */
 function followLink() {
-  const id = linkedId();
-  if (!id || !app.open) return;
+  if (!linked() || !app.open) return;
+  const [id, key] = linked();
   history.replaceState(null, '', location.pathname);
   const target = person(id);
+  if (target && key) saveKeys({ ...app.keys, [id]: key });
   if (target) openPerson(target);
   else toast('Ahli dalam link ini sudah tiada dalam pokok.');
 }
@@ -271,7 +331,7 @@ function closeSheet() {
   if (sheet.open) sheet.close();
 }
 
-const openPerson = (p) => (can('rename') ? openForm(p) : openCard(p));
+const openPerson = (p) => (can('rename') || app.keys[p.id] ? openForm(p) : openCard(p));
 
 /** Halaman tengok sahaja. */
 function openCard(p) {
@@ -293,9 +353,37 @@ function openForm(p) {
   const first = !app.data.people.length;
   app.form = p
     ? { ...p, kind: p.spouse ? 'pasangan' : p.parent ? 'anak' : 'akar', who: p.spouse ?? p.parent ?? '' }
-    : { id: null, name: '', born: '', phone: '', address: '', note: '', photo: null, kind: first ? 'akar' : 'anak', who: '' };
+    : { id: null, with: '', name: '', born: '', phone: '', address: '', note: '', photo: null, kind: first ? 'akar' : 'anak', who: '' };
+  if (p?.parent && person(p.parent)) {
+    const { hub, partners } = family(app.data.people, person(p.parent));
+    // Dengan dua pasangan atau lebih, borang bertanya ibu dan bapa secara berasingan.
+    if (partners.length > 1) Object.assign(app.form, { who: hub.id, with: p.parent === hub.id ? UNSURE : p.parent });
+  }
   drawForm();
+  // Ambil awal supaya menu kongsi phone terus terbuka bila butang ditekan.
+  if (p) fetchKey(p.id).catch(() => {});
 }
+
+const UNSURE = 'belum-pasti';
+const option = (value, label, selected) =>
+  `<option value="${esc(value)}" ${selected ? 'selected' : ''}>${esc(label)}</option>`;
+
+/** Bahagian borang yang memastikan anak atau pasangan disambung kepada orang yang betul. */
+function partnerField(f) {
+  const chosen = f.kind !== 'akar' && person(f.who);
+  if (!chosen) return '';
+  const { hub, partners } = family(app.data.people, chosen);
+  const say = (text) => `<p class="soft" style="margin-top:8px">${esc(text)}</p>`;
+  if (f.kind === 'pasangan') {
+    return chosen === hub ? '' : say(`${chosen.name} disambung melalui ${hub.name}, jadi ahli ini akan jadi pasangan ${hub.name}.`);
+  }
+  if (chosen !== hub) return say(`Ibu bapa: ${hub.name} dan ${chosen.name}`);
+  if (partners.length < 2) return partners.length ? say(`Ibu bapa: ${hub.name} dan ${partners[0].name}`) : '';
+  return `<label for="with">Dengan pasangan mana<select id="with" required>${option('', 'Pilih pasangan', !f.with)}${partners.map((p) => option(p.id, p.name, f.with === p.id)).join('')}${option(UNSURE, 'Belum pasti', f.with === UNSURE)}</select></label>`;
+}
+
+/** Anak disambung kepada pasangan yang dipilih; itu yang menentukan perkahwinannya. */
+const parentId = (f) => (f.with && f.with !== UNSURE ? f.with : f.who);
 
 function drawForm() {
   const f = app.form;
@@ -308,11 +396,10 @@ function drawForm() {
     ['pasangan', 'Pasangan kepada'],
     ['akar', 'Generasi pertama atau belum pasti'],
   ];
-  const option = (value, label, selected) =>
-    `<option value="${esc(value)}" ${selected ? 'selected' : ''}>${esc(label)}</option>`;
   const details = full
     ? `<label for="kind">Hubungan<select id="kind">${kinds.map(([v, t]) => option(v, t, f.kind === v)).join('')}</select></label>
 <label for="who" ${f.kind === 'akar' ? 'hidden' : ''}>Siapa<select id="who" ${f.kind === 'akar' ? '' : 'required'}>${option('', 'Pilih nama', !f.who)}${choices.map((p) => option(p.id, p.name, f.who === p.id)).join('')}</select></label>
+<div id="partner">${partnerField(f)}</div>
 <label for="born">Tahun lahir (tak wajib)<input id="born" type="number" inputmode="numeric" min="1800" max="${new Date().getFullYear()}" value="${esc(f.born)}"></label>`
     : `<p class="soft" style="margin-top:14px">${esc(relation(f))}${f.born ? `, lahir ${esc(f.born)}` : ''}</p>`;
   openSheet(`<form id="person-form"><h2 id="sheet-title">${f.id ? 'Maklumat ahli' : 'Tambah ahli'}</h2>
@@ -340,14 +427,14 @@ async function savePerson() {
       phone: f.phone,
       address: f.address,
       note: f.note,
-      parent: f.kind === 'anak' ? f.who : null,
+      parent: f.kind === 'anak' ? parentId(f) : null,
       spouse: f.kind === 'pasangan' ? f.who : null,
       version: f.version,
-    });
+    }, app.keys[f.id]);
     let message = `${f.name.trim().toUpperCase()} disimpan`;
     if (f.blob) {
       try {
-        await api('PUT', `people/${id}/photo`, f.blob);
+        await api('PUT', `people/${id}/photo`, f.blob, app.keys[id]);
       } catch (error) {
         if (error.status === 401) throw error;
         message = 'Nama disimpan, tapi gambar gagal dimuat naik. Buka semula dan cuba lagi.';
@@ -366,8 +453,9 @@ async function savePerson() {
 }
 
 function openAdded(p) {
+  fetchKey(p.id).catch(() => {});
   openSheet(`<h2 id="sheet-title">${esc(p.name)} ditambah</h2>
-<p class="soft" style="margin-top:8px">Hantar link ini kepada orangnya. Lepas masukkan PIN, dia terus sampai ke halaman ini. PIN ahli hanya boleh tengok; untuk ubah, dia perlukan PIN anak-anak.</p>
+<p class="soft" style="margin-top:8px">Hantar link ini kepada orangnya. Lepas masukkan PIN, dia boleh ubah nama, gambar, no telefon, alamat dan nota di halaman ini sahaja. PIN ahli sudah cukup.</p>
 <div class="actions"><button class="btn light" data-do="close">Siap</button>
 <button class="btn" data-do="share-person" data-id="${esc(p.id)}">Hantar link</button></div>`);
 }
@@ -450,10 +538,7 @@ const actions = {
   'delete-person': (button) => confirmDelete(button, `people/${app.form.id}`, `${app.form.name} dibuang`),
   'delete-photo': (button) => confirmDelete(button, `album/${button.dataset.id}`, 'Gambar dibuang'),
   share: () => shareLink('Keluarga Masbah', 'Pokok keluarga kita', `${location.origin}/`),
-  'share-person'(button) {
-    const id = button.dataset.id ?? app.form.id;
-    return shareLink('Keluarga Masbah', 'Halaman dalam pokok keluarga kita', linkTo(id));
-  },
+  'share-person': (button) => sharePerson(button.dataset.id ?? app.form.id),
   async install() {
     const prompt = app.installPrompt;
     app.installPrompt = null;
@@ -463,6 +548,7 @@ const actions = {
   async logout() {
     try {
       await api('POST', 'logout');
+      saveKeys({});
       lock();
       app.message = '';
       render();
@@ -513,12 +599,16 @@ document.addEventListener('input', ({ target }) => {
   if (target.id === 'search') {
     app.query = target.value;
     $('#results').innerHTML = matches();
-  } else if (app.form && ['name', 'kind', 'who', 'born', 'phone', 'address', 'note'].includes(target.id)) {
+  } else if (app.form && ['name', 'kind', 'who', 'with', 'born', 'phone', 'address', 'note'].includes(target.id)) {
     app.form[target.id] = target.value;
     if (target.id === 'kind') {
       const root = target.value === 'akar';
       $('label[for=who]').hidden = root;
       $('#who').required = !root;
+    }
+    if (target.id === 'kind' || target.id === 'who') {
+      app.form.with = '';
+      $('#partner').innerHTML = partnerField(app.form);
     }
   }
 });

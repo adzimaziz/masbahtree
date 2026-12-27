@@ -146,6 +146,51 @@ test('the third level can look at everything and change nothing', async () => {
   assert.equal((await ahli('GET', `photos/${pic}`)).status, 200);
 });
 
+test('a sent link lets the third level edit that one page, and nothing else', async () => {
+  const anak = await member();
+  const ahli = await member(AHLI);
+  const atuk = await add(anak, { name: 'Atuk' });
+  const id = await add(anak, { name: 'Ayah', parent: atuk, born: 1970 });
+  assert.equal((await ahli('GET', `people/${id}/link`)).status, 403);
+  const { key } = (await anak('GET', `people/${id}/link`)).data;
+  const link = { 'X-Link-Key': key };
+
+  const change = { name: 'Ayah Ali', phone: '012', parent: null, born: 1800, version: 1 };
+  assert.equal((await ahli('PUT', `people/${id}`, change, link)).status, 200);
+  assert.equal((await ahli('PUT', `people/${id}/photo`, JPEG, link)).status, 201);
+  const { people } = (await ahli('GET', 'state')).data;
+  const saved = people.find((p) => p.id === id);
+  assert.deepEqual([saved.name, saved.phone, saved.parent, saved.born], ['AYAH ALI', '012', atuk, 1970]);
+  assert.ok(!JSON.stringify(people).includes(key));
+
+  const refused = [
+    ['PUT', `people/${atuk}`, { name: 'Lain', version: 1 }, link],
+    ['PUT', `people/${atuk}/photo`, JPEG, link],
+    ['PUT', `people/${id}`, { name: 'Lain', version: 2 }, { 'X-Link-Key': '0'.repeat(32) }],
+    ['DELETE', `people/${id}`, undefined, link],
+    ['POST', 'people', { name: 'Baru' }, link],
+    ['POST', 'album', JPEG, link],
+  ];
+  for (const [method, path, data, headers] of refused) {
+    assert.equal((await ahli(method, path, data, headers)).status, 403, `${method} ${path}`);
+  }
+  assert.equal((await client()('PUT', `people/${id}`, { name: 'Lain', version: 2 }, link)).status, 401);
+});
+
+test('a second marriage keeps earlier children with the first spouse', async () => {
+  const call = await member();
+  const nasir = await add(call, { name: 'Nasir' });
+  const liza = await add(call, { name: 'Liza', spouse: nasir });
+  const child = await add(call, { name: 'Anak', parent: nasir });
+  const other = await add(call, { name: 'Kedua', spouse: nasir });
+  const unsure = await add(call, { name: 'Belum pasti', parent: nasir });
+  const second = await add(call, { name: 'Anak kedua', parent: other });
+  await add(call, { name: 'Ketiga', spouse: nasir });
+  const { people } = (await call('GET', 'state')).data;
+  const parent = (id) => people.find((p) => p.id === id).parent;
+  assert.deepEqual([parent(child), parent(unsure), parent(second)], [liza, nasir, other]);
+});
+
 test('signing in again with a lower PIN drops the higher rights', async () => {
   const call = await member();
   const id = await add(call, { name: 'Ayah' });

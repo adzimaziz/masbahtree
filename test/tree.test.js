@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { layout } from '../public/tree.js';
+import { COLUMN, layout, parentsOf, ROW } from '../public/tree.js';
 
 const p = (id, parent = null, spouse = null) => ({ id, parent, spouse });
 
@@ -12,15 +12,73 @@ test('everyone is placed once, without overlap, with partners side by side', () 
   const { nodes, width } = layout(people);
   assert.deepEqual(nodes.map((n) => n.person.id).sort(), people.map((x) => x.id).sort());
   const at = Object.fromEntries(nodes.map((n) => [n.person.id, n]));
-  assert.equal(at.nenek.x - at.atuk.x, 104);
-  assert.equal(at.a.y - at.atuk.y, 150);
+  assert.equal(at.nenek.x - at.atuk.x, COLUMN);
+  assert.equal(at.a.y - at.atuk.y, ROW);
   for (const n of nodes) {
-    assert.ok(n.x >= 52 && n.x <= width - 52);
-    for (const m of nodes) if (m !== n && m.y === n.y) assert.ok(Math.abs(m.x - n.x) >= 104);
+    assert.ok(n.x >= COLUMN / 2 && n.x <= width - COLUMN / 2);
+    for (const m of nodes) if (m !== n && m.y === n.y) assert.ok(Math.abs(m.x - n.x) >= COLUMN - 0.001);
   }
 });
 
 test('looped or orphaned records still appear', () => {
   assert.equal(layout([p('a', 'b'), p('b', 'a'), p('c', 'tiada')]).nodes.length, 3);
   assert.equal(layout([]).height, 0);
+});
+
+test('children hang below the marriage they belong to', () => {
+  const people = [
+    p('nasir'), p('liza', null, 'nasir'), p('aka', null, 'nasir'),
+    p('l1', 'liza'), p('l2', 'liza'), p('k1', 'aka'), p('n1', 'nasir'),
+  ];
+  const { nodes, lines } = layout(people);
+  const at = Object.fromEntries(nodes.map((n) => [n.person.id, n]));
+  assert.ok(at.liza.x < at.nasir.x && at.nasir.x < at.aka.x);
+  assert.ok(at.l1.x < at.n1.x && at.l2.x < at.n1.x && at.n1.x < at.k1.x);
+
+  // Ikut garisan dari setiap anak ke atas: ia mesti sampai kepada pasangan yang betul sahaja.
+  const tone = (id) => lines.find(([x, , x2, y2]) => x === at[id].x && x2 === x && y2 === at[id].y)[4];
+  const marriage = (id) => lines.find(([x, y, x2, y2]) => y === y2 && x === at.nasir.x && x2 === at[id].x)[4];
+  assert.equal(tone('l1'), marriage('liza'));
+  assert.equal(tone('l2'), marriage('liza'));
+  assert.equal(tone('k1'), marriage('aka'));
+  assert.equal(new Set([tone('l1'), tone('k1'), tone('n1')]).size, 3);
+  const bars = lines.filter(([, y, , y2]) => y === y2 && y > at.nasir.y + 64).map((l) => l[1]);
+  assert.equal(new Set(bars).size, 3);
+
+  const names = (id) => parentsOf(people, people.find((x) => x.id === id)).map((x) => x.id);
+  assert.deepEqual([names('l1'), names('k1'), names('n1')], [['nasir', 'liza'], ['nasir', 'aka'], ['nasir']]);
+});
+
+test('four marriages stay in order without a line running through another spouse', () => {
+  const people = [p('h'), ...['a', 'b', 'c', 'd'].map((x) => p(x, null, 'h')), ...['a', 'b', 'c', 'd'].map((x) => p(`${x}1`, x))];
+  const { nodes, lines } = layout(people);
+  assert.equal(nodes.length, 9);
+  const at = Object.fromEntries(nodes.map((n) => [n.person.id, n]));
+  const level = lines.filter(([, y, , y2]) => y === y2 && y === at.h.y + 32);
+  assert.ok(level.every(([x, , x2]) => Math.abs(x - x2) === COLUMN));
+});
+
+test('lines of different marriages never run on top of each other', () => {
+  for (let code = 0; code < 4 ** 5; code += 1) {
+    // Bilangan anak bagi empat pasangan, dan anak yang belum pasti.
+    const counts = [0, 1, 2, 3, 4].map((i) => Math.floor(code / 4 ** i) % 4);
+    const people = [p('h'), ...['a', 'b', 'c', 'd'].map((x) => p(x, null, 'h'))];
+    ['a', 'b', 'c', 'd', 'h'].forEach((x, i) => {
+      for (let n = 0; n < counts[i]; n += 1) people.push(p(`${x}${n}`, x));
+    });
+    const below = layout(people).lines.filter(([, y1, , y2]) => y2 > 60 && (y1 !== y2 || y1 > 60));
+    for (const a of below) {
+      for (const b of below) {
+        if (a[4] >= b[4]) continue;
+        for (const [along, across] of [[0, 1], [1, 0]]) {
+          if (a[across] !== a[across + 2] || b[across] !== b[across + 2]) continue;
+          if (Math.abs(a[across] - b[across]) > 0.001) continue;
+          const shared =
+            Math.min(Math.max(a[along], a[along + 2]), Math.max(b[along], b[along + 2])) -
+            Math.max(Math.min(a[along], a[along + 2]), Math.min(b[along], b[along + 2]));
+          assert.ok(shared <= 0.001, `${counts}: ${a} / ${b}`);
+        }
+      }
+    }
+  }
 });

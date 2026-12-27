@@ -43,6 +43,17 @@ async function makeCookie(env, secret, id, role) {
   return `${COOKIE}=${body}.${mac}; Path=/; Max-Age=${SESSION_MS / 1000}; HttpOnly; Secure; SameSite=Lax`;
 }
 
+/**
+ * Kunci dalam link yang dihantar oleh admin atau anak-anak. Ia ditandatangani untuk
+ * seorang ahli sahaja, jadi tidak boleh direka atau dipakai untuk orang lain.
+ */
+export const linkKey = async (secret, personId) => (await hmac(secret, `link:${personId}`)).slice(0, 32);
+
+export async function hasLinkKey(request, secret, personId) {
+  const given = request.headers.get('X-Link-Key');
+  return Boolean(given) && same(given, await linkKey(secret, personId));
+}
+
 export const clearCookie = `${COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`;
 
 /** Satu rumah IPv6 biasanya memegang seluruh /64, jadi kira ikut /64. */
