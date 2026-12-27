@@ -18,6 +18,8 @@ Semua langkah boleh dibuat dalam browser phone, di [dashboard Cloudflare](https:
 
 Kalau deploy gagal dengan ralat kebenaran D1, token build perlu kebenaran tambahan: cipta API token dengan kebenaran asal Workers Builds serta **D1: Edit**, pilih token itu dalam **Settings**, **Builds**, dan deploy semula.
 
+Kalau merge ke `main` tidak mencetuskan build, app GitHub Cloudflare mungkin belum ada akses kepada repo ini. Buka [Installed GitHub Apps](https://github.com/settings/installations), beri **Cloudflare Workers and Pages** akses kepada `masbahtree`, dan sambung semula repo di Cloudflare, **Settings**, **Build**. Nama Worker mesti `masbahtree`, sama seperti dalam `wrangler.jsonc`.
+
 Untuk tukar PIN, ubah secret yang sama. Semua yang masuk dengan PIN lama perlu masukkan PIN baru.
 
 ## Peraturan apps
