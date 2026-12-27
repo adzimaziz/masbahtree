@@ -30,6 +30,8 @@ Untuk tukar PIN, ubah secret yang sama. Semua yang masuk dengan PIN lama perlu m
 | Tambah ahli, ubah hubungan dan tahun lahir | Ya | Ya | Tidak |
 | Buang ahli atau gambar | Semua | Yang ditambah dari phone sendiri | Gambar album sendiri sahaja |
 
+Setiap ahli ada link sendiri. Buka ahli itu dan tekan **Hantar link halaman ini**. Penerima masih perlu masukkan PIN, kemudian terus sampai ke halaman itu.
+
 Kebenaran setiap level ada dalam `src/roles.js`.
 
 - Ahli yang ada anak atau pasangan dalam pokok tidak boleh dibuang sebelum mereka dipindahkan.

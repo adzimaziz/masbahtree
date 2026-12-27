@@ -60,6 +60,7 @@ async function refresh() {
     else app.message = error.message;
   }
   render();
+  followLink();
 }
 
 function lock() {
@@ -180,6 +181,7 @@ ${nodes.map((n) => `<button class="node" data-person="${esc(n.person.id)}" style
 };
 
 const pinScreen = () => `${hero()}<div class="card pin"><h2>Masukkan PIN</h2>
+${linkedId() ? '<p class="soft" style="margin-top:6px">Lepas ini terus ke halaman anda.</p>' : ''}
 <div class="dots" role="img" aria-label="${app.pin.length} daripada ${PIN_LENGTH} digit">${Array.from({ length: PIN_LENGTH }, (_, i) => `<i class="${i < app.pin.length ? 'on' : ''}"></i>`).join('')}</div>
 <p role="alert" class="accent">${esc(app.message)}</p>
 <div class="keys">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 0].map((n) => `<button data-key="${n}">${n}</button>`).join('')}<button data-key="padam">Padam</button></div></div>`;
@@ -216,6 +218,34 @@ function toast(message) {
   box.hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => (box.hidden = true), 5000);
+}
+
+async function shareLink(title, text, url) {
+  try {
+    if (navigator.share) await navigator.share({ title, text, url });
+    else {
+      await navigator.clipboard.writeText(url);
+      toast('Link disalin');
+    }
+  } catch (error) {
+    if (error.name !== 'AbortError') toast(`Salin link ini: ${url}`);
+  }
+}
+
+/* ---------- Link terus ke halaman seseorang ---------- */
+
+const LINK = '#ahli-';
+const linkTo = (id) => `${location.origin}/${LINK}${id}`;
+const linkedId = () => (location.hash.startsWith(LINK) ? location.hash.slice(LINK.length) : null);
+
+/** Buka halaman orang dalam link, selepas PIN diterima. */
+function followLink() {
+  const id = linkedId();
+  if (!id || !app.open) return;
+  history.replaceState(null, '', location.pathname);
+  const target = person(id);
+  if (target) openForm(target);
+  else toast('Ahli dalam link ini sudah tiada dalam pokok.');
 }
 
 /* ---------- Borang ahli ---------- */
@@ -273,6 +303,7 @@ function drawForm() {
 <label for="name">Nama<input id="name" required maxlength="60" autocomplete="off" value="${esc(f.name)}"></label>
 ${details}
 <div class="actions"><button type="button" class="btn light" data-do="close">Batal</button><button class="btn" id="save">Simpan</button></div>
+${f.id ? '<button type="button" class="quiet" data-do="share-person">Hantar link halaman ini</button>' : ''}
 ${f.id && f.canDelete && !linked ? '<button type="button" class="quiet" data-do="delete-person">Buang ahli ini</button>' : ''}</form>`);
 }
 
@@ -302,10 +333,18 @@ async function savePerson() {
     await refresh();
     if (!f.id) $(`#tree [data-person="${id}"]`)?.scrollIntoView({ block: 'center', inline: 'center' });
     toast(message);
+    if (!f.id && person(id)) openAdded(person(id));
   } catch (error) {
     save.disabled = false;
     report(error);
   }
+}
+
+function openAdded(p) {
+  openSheet(`<h2 id="sheet-title">${esc(p.name)} ditambah</h2>
+<p class="soft" style="margin-top:8px">Hantar link ini kepada orangnya. Lepas masukkan PIN, dia terus sampai ke halaman sendiri untuk kemas kini nama dan gambar.</p>
+<div class="actions"><button class="btn light" data-do="close">Siap</button>
+<button class="btn" data-do="share-person" data-id="${esc(p.id)}">Hantar link</button></div>`);
 }
 
 async function uploadAlbum(files) {
@@ -385,17 +424,10 @@ const actions = {
   close: closeSheet,
   'delete-person': (button) => confirmDelete(button, `people/${app.form.id}`, `${app.form.name} dibuang`),
   'delete-photo': (button) => confirmDelete(button, `album/${button.dataset.id}`, 'Gambar dibuang'),
-  async share() {
-    const url = `${location.origin}/`;
-    try {
-      if (navigator.share) await navigator.share({ title: 'Keluarga Masbah', url });
-      else {
-        await navigator.clipboard.writeText(url);
-        toast('Link disalin');
-      }
-    } catch (error) {
-      if (error.name !== 'AbortError') toast(`Salin link ini: ${url}`);
-    }
+  share: () => shareLink('Keluarga Masbah', 'Pokok keluarga kita', `${location.origin}/`),
+  'share-person'(button) {
+    const id = button.dataset.id ?? app.form.id;
+    return shareLink('Keluarga Masbah', 'Kemas kini nama dan gambar di sini', linkTo(id));
   },
   async install() {
     const prompt = app.installPrompt;
@@ -500,6 +532,8 @@ addEventListener('beforeinstallprompt', (event) => {
   app.installPrompt = event;
   if (app.open && app.tab === 'utama') render();
 });
+
+addEventListener('hashchange', () => (app.open ? refresh() : render()));
 
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && app.open && !sheet.open && !app.busy && app.tab !== 'ahli') refresh();
