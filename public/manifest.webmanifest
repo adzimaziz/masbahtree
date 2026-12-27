@@ -1,0 +1,17 @@
+{
+  "id": "/",
+  "name": "Keluarga Masbah",
+  "short_name": "Masbah",
+  "description": "Pokok keluarga Masbah",
+  "lang": "ms",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f1f9ff",
+  "theme_color": "#f1f9ff",
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
