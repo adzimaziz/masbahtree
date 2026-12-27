@@ -13,7 +13,7 @@ Semua langkah boleh dibuat dalam browser phone, di [dashboard Cloudflare](https:
 3. Buka apps itu di Cloudflare, masuk ke **Settings**, **Variables and Secrets**, dan tambah tiga secret. Setiap satu tepat 6 digit, dan mesti berlainan:
    - `ADMIN_PIN`: untuk anda sahaja.
    - `ANAK_PIN`: untuk anak-anak yang menyusun pokok keluarga.
-   - `AHLI_PIN`: untuk ahli lain yang hanya kemas kini nama dan gambar.
+   - `AHLI_PIN`: untuk ahli lain. Tengok sahaja, tidak boleh ubah apa-apa.
 4. Buka link `workers.dev` yang diberi dan kongsi dengan keluarga.
 
 Kalau deploy gagal dengan ralat kebenaran D1, token build perlu kebenaran tambahan: cipta API token dengan kebenaran asal Workers Builds serta **D1: Edit**, pilih token itu dalam **Settings**, **Builds**, dan deploy semula.
@@ -26,11 +26,10 @@ Untuk tukar PIN, ubah secret yang sama. Semua yang masuk dengan PIN lama perlu m
 
 | | Admin | Anak-anak | Ahli |
 | --- | --- | --- | --- |
-| Tengok pokok, ahli dan album | Ya | Ya | Ya |
-| Ubah nama dan gambar ahli | Ya | Ya | Ya |
-| Tambah gambar album | Ya | Ya | Ya |
-| Tambah ahli, ubah hubungan dan tahun lahir | Ya | Ya | Tidak |
-| Buang ahli atau gambar | Semua | Yang ditambah dari phone sendiri | Gambar album sendiri sahaja |
+| Tengok pokok, maklumat ahli dan album | Ya | Ya | Ya |
+| Tambah ahli dan ubah maklumat atau gambar | Ya | Ya | Tidak |
+| Tambah gambar album | Ya | Ya | Tidak |
+| Buang ahli atau gambar | Semua | Yang ditambah dari phone sendiri | Tidak |
 
 Setiap ahli ada link sendiri. Buka ahli itu dan tekan **Hantar link halaman ini**. Penerima masih perlu masukkan PIN, kemudian terus sampai ke halaman itu.
 

@@ -71,7 +71,8 @@ p {
 }
 button,
 input,
-select {
+select,
+textarea {
   font: inherit;
   color: inherit;
 }
@@ -422,6 +423,19 @@ select {
   border-radius: 14px;
   background: #fff;
 }
+textarea {
+  display: block;
+  width: 100%;
+  margin-top: 5px;
+  padding: 11px 14px;
+  border: 1.5px solid #0003;
+  border-radius: 14px;
+  background: #fff;
+  resize: vertical;
+}
+#name {
+  text-transform: uppercase;
+}
 input[type='file'] {
   position: absolute;
   width: 1px;
@@ -436,6 +450,31 @@ label:has([type='file']:focus-visible) {
   align-items: center;
   gap: 14px;
   cursor: pointer;
+}
+.portrait h2 {
+  overflow-wrap: anywhere;
+  font-size: 26px;
+}
+div.portrait {
+  cursor: default;
+}
+dl {
+  margin: 18px 0 0;
+}
+dt {
+  color: var(--soft);
+  font-size: 14px;
+}
+dd {
+  margin: 0 0 12px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+dd a {
+  display: inline-block;
+  padding: 8px 0;
+  color: var(--deep);
 }
 .portrait .avatar {
   width: 84px;
