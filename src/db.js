@@ -17,6 +17,10 @@ const ADDED_COLUMNS = {
   phone: `TEXT NOT NULL DEFAULT ''`,
   address: `TEXT NOT NULL DEFAULT ''`,
   note: `TEXT NOT NULL DEFAULT ''`,
+  // Status hidup, tahun meninggal, dan perkahwinan dengan `spouse` yang sudah berakhir.
+  dead: 'INTEGER NOT NULL DEFAULT 0',
+  died: 'INTEGER',
+  divorced: 'INTEGER NOT NULL DEFAULT 0',
 };
 
 const ready = new WeakMap();

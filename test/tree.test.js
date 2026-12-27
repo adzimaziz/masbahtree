@@ -82,3 +82,10 @@ test('lines of different marriages never run on top of each other', () => {
     }
   }
 });
+
+test('only the divorced marriage line is marked as ended', () => {
+  const people = [p('h'), { ...p('a', null, 'h'), divorced: 1 }, p('b', null, 'h'), p('c', null, 'h'), p('a1', 'a'), p('top')];
+  const ended = layout(people).lines.filter((line) => line[5]);
+  assert.equal(ended.length, 1);
+  assert.equal(ended[0][1], ended[0][3]);
+});

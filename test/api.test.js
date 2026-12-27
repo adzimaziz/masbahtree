@@ -191,6 +191,28 @@ test('a second marriage keeps earlier children with the first spouse', async () 
   assert.deepEqual([parent(child), parent(unsure), parent(second)], [liza, nasir, other]);
 });
 
+test('deaths and divorces are kept, and old apps cannot wipe them', async () => {
+  const call = await member();
+  const hub = await add(call, { name: 'Suami', born: 1930, dead: true, died: 2010 });
+  const wife = await add(call, { name: 'Isteri', spouse: hub, divorced: true });
+  const read = async (id) => (await call('GET', 'state')).data.people.find((p) => p.id === id);
+  let p = await read(hub);
+  assert.deepEqual([p.dead, p.died, p.divorced], [1, 2010, 0]);
+  // Apps versi lama tidak menghantar medan baru.
+  assert.equal((await call('PUT', `people/${hub}`, { name: 'Suami', born: 1930, version: p.version })).status, 200);
+  assert.equal((await call('PUT', `people/${wife}`, { name: 'Isteri', spouse: hub, version: 1 })).status, 200);
+  p = await read(hub);
+  assert.deepEqual([p.dead, p.died, (await read(wife)).divorced], [1, 2010, 1]);
+  // Hidup semula mengosongkan tahun; bukan lagi pasangan mengosongkan status cerai.
+  await call('PUT', `people/${hub}`, { name: 'Suami', dead: false, died: 2010, version: p.version });
+  await call('PUT', `people/${wife}`, { name: 'Isteri', divorced: true, version: 2 });
+  p = await read(hub);
+  assert.deepEqual([p.dead, p.died, (await read(wife)).divorced], [0, null, 0]);
+  for (const bad of [{ born: 1950, died: 1940 }, { died: 'x' }, { died: 3000 }]) {
+    assert.equal((await call('POST', 'people', { name: 'Salah', dead: true, ...bad })).status, 400);
+  }
+});
+
 test('signing in again with a lower PIN drops the higher rights', async () => {
   const call = await member();
   const id = await add(call, { name: 'Ayah' });

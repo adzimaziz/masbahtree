@@ -24,7 +24,8 @@ test('a database from the first release keeps its people and gains the new field
     const cookie = login.headers.get('set-cookie').split(';')[0];
     const { people } = await (await call('GET', 'state', undefined, cookie)).json();
     assert.equal(people.length, 1);
-    const { name, born, photo, phone, address, note } = people[0];
+    const { name, born, photo, phone, address, note, dead, died, divorced } = people[0];
+    assert.deepEqual([dead, died, divorced], [0, null, 0]);
     assert.deepEqual([name, born, photo, phone, address, note], ['NAMA LAMA', 1960, 'gambar', '', '', '']);
 
     const saved = await call('PUT', 'people/a', { name: 'Nama Lama', born: 1960, phone: '012', version: 1 }, cookie);

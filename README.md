@@ -33,7 +33,7 @@ Untuk tukar PIN, ubah secret yang sama. Semua yang masuk dengan PIN lama perlu m
 
 Admin dan anak-anak boleh buka seorang ahli dan tekan **Hantar link halaman ini**. Penerima masukkan `AHLI_PIN`, kemudian boleh ubah nama, gambar, no telefon, alamat dan nota pada halaman itu sahaja. Link itu ditandatangani oleh server, jadi tidak boleh direka untuk orang lain. Sesiapa yang dapat link itu dan ada PIN boleh mengubah halaman tersebut.
 
-Kalau seseorang ada lebih daripada seorang pasangan, borang akan tanya anak itu daripada pasangan yang mana. Garisan setiap perkahwinan ada warna sendiri.
+Kalau seseorang ada lebih daripada seorang pasangan, borang akan tanya anak itu daripada pasangan yang mana. Garisan setiap perkahwinan ada warna sendiri, dan putus-putus jika sudah bercerai. Ahli yang meninggal dunia ada tanda **Arwah** dan gambar hitam putih.
 
 Gambar ahli boleh dicrop dalam apps. Phone kecilkannya kepada 640 piksel dan bawah 100 KB sebelum dihantar; gambar album kepada 1400 piksel dan sasaran 300 KB.
 
