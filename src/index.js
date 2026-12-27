@@ -123,8 +123,8 @@ async function addPerson(request, env, me) {
   if (error) return fail(error, 400);
   const id = crypto.randomUUID();
   const insert = env.DB.prepare(
-    `INSERT INTO people (id, name, born, parent, spouse, phone, address, note, owner, created)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO people (id, name, born, parent, spouse, phone, address, note, dead, died, divorced, owner, created)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   )
     .bind(
       id,
@@ -135,6 +135,9 @@ async function addPerson(request, env, me) {
       value.phone,
       value.address,
       value.note,
+      value.dead,
+      value.died,
+      value.divorced,
       me.id,
       Date.now(),
     );
@@ -161,14 +164,17 @@ async function editPerson(request, env, me, id) {
   if (!current) return fail('Ahli ini sudah dibuang.', 404);
   // Medan yang tidak dihantar (contohnya oleh apps versi lama di phone) kekal seperti asal.
   const { phone = current.phone, address = current.address, note = current.note } = input ?? {};
+  const { dead = current.dead, died = current.died, divorced = current.divorced } = input ?? {};
   const details = { name: input?.name, phone, address, note };
-  // Tanpa kebenaran `edit`, hubungan dan tahun lahir juga kekal seperti asal.
-  const wanted = me.can.includes('edit') ? { ...input, ...details } : { ...current, ...details };
+  // Tanpa kebenaran `edit`, hubungan, tahun lahir dan status juga kekal seperti asal.
+  const wanted = me.can.includes('edit')
+    ? { ...input, ...details, dead, died, divorced }
+    : { ...current, ...details };
   const { value, error } = checkPerson(wanted, people, id);
   if (error) return fail(error, 400);
   const saved = await env.DB.prepare(
     `UPDATE people SET name = ?, born = ?, parent = ?, spouse = ?, phone = ?, address = ?, note = ?,
-       version = version + 1
+       dead = ?, died = ?, divorced = ?, version = version + 1
      WHERE id = ? AND version = ?`,
   )
     .bind(
@@ -179,6 +185,9 @@ async function editPerson(request, env, me, id) {
       value.phone,
       value.address,
       value.note,
+      value.dead,
+      value.died,
+      value.divorced,
       id,
       Number(input?.version) || 0,
     )

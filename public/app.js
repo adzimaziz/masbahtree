@@ -115,28 +115,42 @@ const avatar = (src, name) =>
   src
     ? `<img class="avatar" src="${esc(src)}" alt="">`
     : `<span class="avatar" aria-hidden="true">${esc(initials(name) || '?')}</span>`;
-const face = (p) => avatar(p.photo && photoUrl(p.photo), p.name);
+const face = (p) => `<span class="face${p.dead ? ' late' : ''}">${avatar(p.photo && photoUrl(p.photo), p.name)}</span>`;
+
+/** Contoh: "1930 hingga 2010", "Lahir 1960", "Meninggal 2010". */
+function years(p) {
+  if (p.born && p.died) return `${p.born} hingga ${p.died}`;
+  return [p.born && `Lahir ${p.born}`, p.dead && `Meninggal${p.died ? ` ${p.died}` : ''}`].filter(Boolean).join(', ');
+}
+const summary = (p) => [relation(p), years(p)].filter(Boolean).join('. ');
+
+/** Lencana kecil bawah gambar dalam pokok. */
+const badges = (p) =>
+  [p.dead && 'Arwah', p.spouse && p.divorced && 'Bercerai'].filter(Boolean).map((text) => `<i>${text}</i>`).join('');
 
 function relation(p) {
-  if (person(p.spouse)) return `Pasangan ${person(p.spouse).name}`;
+  if (person(p.spouse)) return `${p.divorced ? 'Bekas pasangan' : 'Pasangan'} ${person(p.spouse).name}`;
   const parents = parentsOf(app.data.people, p);
   if (parents.length) return `Anak ${parents.map((q) => q.name).join(' dan ')}`;
   return 'Generasi pertama';
 }
 
 const row = (p) => `<button class="row" data-person="${esc(p.id)}">${face(p)}<span><b>${esc(p.name)}</b><br>
-<span class="soft">${esc(relation(p))}${p.born ? `, lahir ${esc(p.born)}` : ''}</span></span></button>`;
+<span class="soft">${esc(summary(p))}</span></span></button>`;
 
 const matches = () => {
   const found = app.data.people.filter((p) => p.name.toLowerCase().includes(app.query.toLowerCase()));
   return found.map(row).join('') || '<p>Tiada nama yang sepadan.</p>';
 };
 
-/** Setiap perkahwinan mempunyai warna garisan sendiri. */
+/** Setiap perkahwinan mempunyai warna garisan sendiri, dan garisan putus-putus jika bercerai. */
 function drawLines(lines) {
   const tones = new Map();
-  for (const [a, b, c, d, tone] of lines) tones.set(tone, `${tones.get(tone) ?? ''}M${a} ${b}L${c} ${d}`);
-  return [...tones].map(([tone, d]) => `<path class="tone-${tone % 5}" d="${d}"/>`).join('');
+  for (const [a, b, c, d, tone, ended] of lines) {
+    const name = `tone-${tone % 5}${ended ? ' ended' : ''}`;
+    tones.set(name, `${tones.get(name) ?? ''}M${a} ${b}L${c} ${d}`);
+  }
+  return [...tones].map(([name, d]) => `<path class="${name}" d="${d}"/>`).join('');
 }
 
 /** Kecilkan huruf jika satu perkataan terlalu panjang untuk sebaris. */
@@ -196,7 +210,7 @@ const screens = {
 <div class="card tree" id="tree" data-width="${width}"><div style="width:${width * app.zoom}px;height:${height * app.zoom}px">
 <div class="canvas" style="width:${width}px;height:${height}px;transform:scale(${app.zoom})">
 <svg width="${width}" height="${height}" aria-hidden="true">${drawLines(lines)}</svg>
-${nodes.map((n) => `<button class="node" data-person="${esc(n.person.id)}" style="left:${n.x}px;top:${n.y}px">${face(n.person)}<span class="label"${labelSize(n.person.name)}>${esc(n.person.name)}</span></button>`).join('')}
+${nodes.map((n) => `<button class="node" data-person="${esc(n.person.id)}" style="left:${n.x}px;top:${n.y}px">${face(n.person)}<span class="badges">${badges(n.person)}</span><span class="label"${labelSize(n.person.name)}>${esc(n.person.name)}</span></button>`).join('')}
 </div></div></div>`;
   },
 
@@ -335,11 +349,23 @@ function closeSheet() {
 
 const openPerson = (p) => (can('rename') || app.keys[p.id] ? openForm(p) : openCard(p));
 
+/** Senarai pasangan seseorang, bersama status bercerai atau meninggal. */
+function marriages(p) {
+  if (p.spouse) return '';
+  const describe = (q) => {
+    const status = [q.divorced && 'bercerai', q.dead && 'meninggal'].filter(Boolean).join(', ');
+    return esc(q.name + (status ? ` (${status})` : ''));
+  };
+  return family(app.data.people, p).partners.map(describe).join('<br>');
+}
+
 /** Halaman tengok sahaja. */
 function openCard(p) {
   const phone = p.phone && `<a href="tel:${esc(p.phone.replace(/[^\d+]/g, ''))}">${esc(p.phone)}</a>`;
   const facts = [
     ['Tahun lahir', esc(p.born)],
+    ['Meninggal dunia', p.dead && esc(p.died ?? 'Ya')],
+    ['Perkahwinan', marriages(p)],
     ['No telefon', phone],
     ['Alamat', esc(p.address)],
     ['Nota', esc(p.note)],
@@ -355,7 +381,7 @@ function openForm(p) {
   const first = !app.data.people.length;
   app.form = p
     ? { ...p, kind: p.spouse ? 'pasangan' : p.parent ? 'anak' : 'akar', who: p.spouse ?? p.parent ?? '' }
-    : { id: null, with: '', name: '', born: '', phone: '', address: '', note: '', photo: null, kind: first ? 'akar' : 'anak', who: '' };
+    : { id: null, with: '', name: '', born: '', phone: '', address: '', note: '', photo: null, dead: 0, died: '', divorced: 0, kind: first ? 'akar' : 'anak', who: '' };
   if (p?.parent && person(p.parent)) {
     const { hub, partners } = family(app.data.people, person(p.parent));
     // Dengan dua pasangan atau lebih, borang bertanya ibu dan bapa secara berasingan.
@@ -383,6 +409,11 @@ function partnerField(f) {
   if (partners.length < 2) return partners.length ? say(`Ibu bapa: ${hub.name} dan ${partners[0].name}`) : '';
   return `<label for="with">Dengan pasangan mana<select id="with" required>${option('', 'Pilih pasangan', !f.with)}${partners.map((p) => option(p.id, p.name, f.with === p.id)).join('')}${option(UNSURE, 'Belum pasti', f.with === UNSURE)}</select></label>`;
 }
+
+const marriageField = (f) =>
+  f.kind === 'pasangan'
+    ? `<label for="divorced">Status perkahwinan<select id="divorced">${option('', 'Masih berkahwin, atau berpisah kerana meninggal', !f.divorced)}${option('1', 'Bercerai', f.divorced)}</select></label>`
+    : '';
 
 /** Anak disambung kepada pasangan yang dipilih; itu yang menentukan perkahwinannya. */
 const parentId = (f) => (f.with && f.with !== UNSURE ? f.with : f.who);
@@ -419,9 +450,12 @@ function drawForm() {
   const details = full
     ? `<label for="kind">Hubungan<select id="kind">${kinds.map(([v, t]) => option(v, t, f.kind === v)).join('')}</select></label>
 <label for="who" ${f.kind === 'akar' ? 'hidden' : ''}>Siapa<select id="who" ${f.kind === 'akar' ? '' : 'required'}>${option('', 'Pilih nama', !f.who)}${choices.map((p) => option(p.id, p.name, f.who === p.id)).join('')}</select></label>
-<div id="partner">${partnerField(f)}</div>
-<label for="born">Tahun lahir (tak wajib)<input id="born" type="number" inputmode="numeric" min="1800" max="${new Date().getFullYear()}" value="${esc(f.born)}"></label>`
-    : `<p class="soft" style="margin-top:14px">${esc(relation(f))}${f.born ? `, lahir ${esc(f.born)}` : ''}</p>`;
+<div id="partner">${partnerField(f)}${marriageField(f)}</div>
+${f.id && marriages(f) ? `<p class="soft" style="margin-top:14px">Perkahwinan: ${marriages(f).replaceAll('<br>', ', ')}. Untuk tukar status bercerai, buka halaman pasangan itu.</p>` : ''}
+<label for="born">Tahun lahir (tak wajib)<input id="born" type="number" inputmode="numeric" min="1800" max="${new Date().getFullYear()}" value="${esc(f.born)}"></label>
+<label for="dead">Status<select id="dead">${option('', 'Masih hidup', !f.dead)}${option('1', 'Meninggal dunia', f.dead)}</select></label>
+<label for="died" ${f.dead ? '' : 'hidden'}>Tahun meninggal (tak wajib)<input id="died" type="number" inputmode="numeric" min="1800" max="${new Date().getFullYear()}" value="${esc(f.died)}"></label>`
+    : `<p class="soft" style="margin-top:14px">${esc(summary(f))}</p>`;
   openSheet(`<form id="person-form"><h2 id="sheet-title">${f.id ? 'Maklumat ahli' : 'Tambah ahli'}</h2>
 ${portraitField(f)}
 <label for="name">Nama<input id="name" required maxlength="60" autocomplete="off" autocapitalize="characters" value="${esc(f.name)}"></label>
@@ -507,6 +541,9 @@ async function savePerson() {
       phone: f.phone,
       address: f.address,
       note: f.note,
+      dead: Boolean(f.dead),
+      died: f.dead ? f.died || null : null,
+      divorced: Boolean(f.divorced),
       parent: f.kind === 'anak' ? parentId(f) : null,
       spouse: f.kind === 'pasangan' ? f.who : null,
       version: f.version,
@@ -525,7 +562,7 @@ async function savePerson() {
     await refresh();
     if (!f.id) $(`#tree [data-person="${id}"]`)?.scrollIntoView({ block: 'center', inline: 'center' });
     toast(message);
-    if (!f.id && person(id)) openAdded(person(id));
+    if (!f.id && person(id) && !f.dead) openAdded(person(id));
   } catch (error) {
     save.disabled = false;
     report(error);
@@ -683,7 +720,7 @@ document.addEventListener('input', ({ target }) => {
   if (target.id === 'search') {
     app.query = target.value;
     $('#results').innerHTML = matches();
-  } else if (app.form && ['name', 'kind', 'who', 'with', 'born', 'phone', 'address', 'note'].includes(target.id)) {
+  } else if (app.form && ['name', 'kind', 'who', 'with', 'born', 'dead', 'died', 'divorced', 'phone', 'address', 'note'].includes(target.id)) {
     app.form[target.id] = target.value;
     if (target.id === 'kind') {
       const root = target.value === 'akar';
@@ -692,8 +729,9 @@ document.addEventListener('input', ({ target }) => {
     }
     if (target.id === 'kind' || target.id === 'who') {
       app.form.with = '';
-      $('#partner').innerHTML = partnerField(app.form);
+      $('#partner').innerHTML = partnerField(app.form) + marriageField(app.form);
     }
+    if (target.id === 'dead') $('label[for=died]').hidden = !target.value;
   }
 });
 
