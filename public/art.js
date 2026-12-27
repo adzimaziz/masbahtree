@@ -38,7 +38,7 @@ const fruit = (person, i) => {
        <image href="${esc(photoUrl(person.photo))}" x="${x - 20}" y="${y - 20}" width="40" height="40" clip-path="url(#buah-${i})" preserveAspectRatio="xMidYMid slice"/>`
     : `<circle cx="${x}" cy="${y}" r="20" fill="var(--tint)"/>
        <text x="${x}" y="${y + 5}" text-anchor="middle" font-size="15" font-weight="700" fill="var(--ink)">${esc(initials(person.name))}</text>`;
-  return `<circle cx="${x}" cy="${y}" r="23" fill="#fff"/>${face}`;
+  return `<g class="buah" style="--giliran:${i}"><circle cx="${x}" cy="${y}" r="23" fill="#fff"/>${face}</g>`;
 };
 
 /** Pokok hiasan; ahli yang ada gambar didahulukan. */
@@ -51,6 +51,6 @@ export const hero = (people = []) => {
 <linearGradient id="ombak" x2="0" y2="1"><stop stop-color="#bfeaf7"/><stop offset="1" stop-color="#1f82a8"/></linearGradient></defs>
 <path d="M0 226Q90 190 180 216T360 206V260H0z" fill="url(#ombak)" opacity=".55"/><path d="M0 242Q120 212 360 236V260H0z" fill="url(#ombak)" opacity=".9"/>
 <path d="M158 244q14-40 8-84l-52-40 6-8 50 28 6-50h10l4 54 50-32 6 8-52 44q-6 44 14 80z" fill="url(#batang)"/>
-<g fill="url(#daun)" stroke="#fff" stroke-opacity=".7" stroke-width="1.5" opacity=".72"><circle cx="70" cy="140" r="46"/><circle cx="294" cy="142" r="45"/><circle cx="115" cy="88" r="52"/><circle cx="250" cy="88" r="53"/><circle cx="182" cy="126" r="50"/><circle cx="182" cy="60" r="56"/></g>
+<g class="daun" fill="url(#daun)" stroke="#fff" stroke-opacity=".7" stroke-width="1.5" opacity=".72"><circle cx="70" cy="140" r="46"/><circle cx="294" cy="142" r="45"/><circle cx="115" cy="88" r="52"/><circle cx="250" cy="88" r="53"/><circle cx="182" cy="126" r="50"/><circle cx="182" cy="60" r="56"/></g>
 ${shown.map(fruit).join('')}</svg></div>`;
 };

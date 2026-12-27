@@ -1,7 +1,7 @@
 import { esc, hero, icon, initials, photoUrl } from './art.js';
 import { glaze } from './glass.js';
 import { cropper, shrink } from './photo.js';
-import { family, layout, parentsOf } from './tree.js';
+import { family, layout, parentsOf, ROW } from './tree.js';
 
 const PIN_LENGTH = 6;
 const EMPTY = { role: null, can: [], people: [], album: [] };
@@ -211,7 +211,7 @@ const screens = {
 <div class="card tree" id="tree" data-width="${width}"><div style="width:${width * app.zoom}px;height:${height * app.zoom}px">
 <div class="canvas" style="width:${width}px;height:${height}px;transform:scale(${app.zoom})">
 <svg width="${width}" height="${height}" aria-hidden="true">${drawLines(lines)}</svg>
-${nodes.map((n) => `<button class="node" data-person="${esc(n.person.id)}" style="left:${n.x}px;top:${n.y}px">${face(n.person)}<span class="badges">${badges(n.person)}</span><span class="label"${labelSize(n.person.name)}>${esc(n.person.name)}</span></button>`).join('')}
+${nodes.map((n) => `<button class="node" data-person="${esc(n.person.id)}" style="left:${n.x}px;top:${n.y}px;--tahap:${Math.floor(n.y / ROW)}">${face(n.person)}<span class="badges">${badges(n.person)}</span><span class="label"${labelSize(n.person.name)}>${esc(n.person.name)}</span></button>`).join('')}
 </div></div></div>`;
   },
 
@@ -237,7 +237,7 @@ ${can('album') ? '<p class="soft" style="margin-top:6px">Tambah gambar ramai-ram
 
 const pinScreen = () => `${hero()}<div class="card pin"><h2>Masukkan PIN</h2>
 ${linked() ? '<p class="soft" style="margin-top:6px">Lepas ini terus ke halaman anda.</p>' : ''}
-<div class="dots" role="img" aria-label="${app.pin.length} daripada ${PIN_LENGTH} digit">${Array.from({ length: PIN_LENGTH }, (_, i) => `<i class="${i < app.pin.length ? 'on' : ''}"></i>`).join('')}</div>
+<div class="dots ${app.message && !app.pin ? 'salah' : ''}" role="img" aria-label="${app.pin.length} daripada ${PIN_LENGTH} digit">${Array.from({ length: PIN_LENGTH }, (_, i) => `<i class="${i < app.pin.length ? 'on' : ''} ${i === app.pin.length - 1 ? 'baru' : ''}"></i>`).join('')}</div>
 <p role="alert" class="accent">${esc(app.message)}</p>
 <div class="keys">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 0].map((n) => `<button data-key="${n}">${n}</button>`).join('')}<button data-key="padam">Padam</button></div></div>`;
 
@@ -249,7 +249,24 @@ const TABS = [
   ['ahli', 'Ahli'],
 ];
 
+let shown = null;
+let settled;
+
+/** Animasi masuk hanya apabila skrin bertukar, bukan setiap kali skrin dilukis semula. */
+function animateScreen() {
+  const order = app.open ? TABS.findIndex(([id]) => id === app.tab) : -1;
+  if (order !== shown) {
+    view.style.setProperty('--arah', order < (shown ?? -1) ? -1 : 1);
+    document.documentElement.style.setProperty('--tab', Math.max(order, 0));
+    view.classList.add('masuk');
+    clearTimeout(settled);
+    settled = setTimeout(() => view.classList.remove('masuk'), 1700);
+    shown = order;
+  }
+}
+
 function render() {
+  animateScreen();
   const old = $('#tree');
   const scroll = old && [old.scrollLeft, old.scrollTop];
   nav.hidden = !app.open;
@@ -261,7 +278,6 @@ function render() {
         : `<button class="add" data-do="find"><b>${icon('cari')}</b>Cari</button>`
       : `<button data-tab="${id}" ${app.tab === id ? 'aria-current="page"' : ''}>${icon(id)}${label}</button>`,
   ).join('');
-  nav.style.setProperty('--tab', TABS.findIndex(([id]) => id === app.tab));
   if (scroll && $('#tree')) [$('#tree').scrollLeft, $('#tree').scrollTop] = scroll;
   glaze();
 }
@@ -504,12 +520,12 @@ async function openCrop(source, at) {
   crop = null;
   try {
     const tool = await cropper(stage, $('#crop-zoom'), url, at);
-    if (!stage.isConnected) return drop();
+    if (!stage.isConnected || !photoBox.open) return drop();
     crop = { ...tool, source, drop };
     photoBox.querySelector('[data-do=use-photo]').disabled = false;
   } catch {
     drop();
-    if (!stage.isConnected) return;
+    if (!stage.isConnected || !photoBox.open) return;
     photoBox.close();
     toast('Gambar itu tak boleh dibuka. Cuba JPG atau PNG.');
   }
@@ -761,7 +777,10 @@ photoBox.addEventListener('close', () => {
   crop?.drop();
   crop = null;
   (sheet.open ? sheet : document.body).append($('#toast'));
-  photoBox.innerHTML = '';
+  // Biar isinya kekal sehingga helaian habis turun.
+  setTimeout(() => {
+    if (!photoBox.open) photoBox.innerHTML = '';
+  }, 450);
 });
 
 sheet.addEventListener('close', () => {
