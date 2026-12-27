@@ -35,6 +35,8 @@ Admin dan anak-anak boleh buka seorang ahli dan tekan **Hantar link halaman ini*
 
 Kalau seseorang ada lebih daripada seorang pasangan, borang akan tanya anak itu daripada pasangan yang mana. Garisan setiap perkahwinan ada warna sendiri.
 
+Gambar ahli boleh dicrop dalam apps. Phone kecilkannya kepada 640 piksel dan bawah 100 KB sebelum dihantar; gambar album kepada 1400 piksel dan sasaran 300 KB.
+
 Kebenaran setiap level ada dalam `src/roles.js`.
 
 - Ahli yang ada anak atau pasangan dalam pokok tidak boleh dibuang sebelum mereka dipindahkan.
