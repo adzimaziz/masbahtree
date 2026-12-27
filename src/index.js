@@ -1,11 +1,22 @@
-import { clearCookie, login, pinsReady, readSession } from './auth.js';
+import { clearCookie, login, readSession } from './auth.js';
 import { prepare } from './db.js';
 import { checkPerson } from './people.js';
+import { pinsReady } from './roles.js';
 
 const MAX_PHOTO = 1_000_000;
 const MAX_JSON = 10_000;
 const MAX_PEOPLE = 2000;
 const MAX_ALBUM = 1000;
+
+// Kebenaran minimum bagi setiap laluan. Pemilikan disemak dalam laluan itu sendiri.
+const NEEDS = {
+  'POST people': 'add',
+  'DELETE people/:id': 'add',
+  'PUT people/:id': 'rename',
+  'PUT people/:id/photo': 'portrait',
+  'POST album': 'album',
+  'DELETE album/:id': 'album',
+};
 
 const json = (data, status = 200, headers = {}) =>
   Response.json(data, { status, headers: { 'Cache-Control': 'no-store', ...headers } });
@@ -28,7 +39,7 @@ async function api(request, env, url) {
   const { method } = request;
   if (method !== 'GET' && request.headers.get('Origin') !== url.origin) return fail('Permintaan ditolak.', 403);
   if (!pinsReady(env)) {
-    return fail('PIN belum ditetapkan. FAMILY_PIN dan ADMIN_PIN mesti 6 digit dan berlainan.', 503);
+    return fail('PIN belum ditetapkan. ADMIN_PIN, ANAK_PIN dan AHLI_PIN mesti 6 digit dan berlainan.', 503);
   }
   const secret = await prepare(env.DB);
   const [resource, id, sub] = url.pathname.slice('/api/'.length).split('/');
@@ -45,13 +56,16 @@ async function api(request, env, url) {
   const me = await readSession(request, env, secret);
   if (!me) return fail('Masukkan PIN dahulu.', 401);
 
+  const needed = NEEDS[route];
+  if (needed && !me.can.includes(needed)) return fail('PIN anda tidak dibenarkan buat perkara ini.', 403);
+
   switch (route) {
     case 'GET state':
       return state(env, me);
     case 'POST people':
       return addPerson(request, env, me);
     case 'PUT people/:id':
-      return editPerson(request, env, id);
+      return editPerson(request, env, me, id);
     case 'DELETE people/:id':
       return removePerson(env, me, id);
     case 'PUT people/:id/photo':
@@ -75,7 +89,11 @@ const body = async (request) => {
 const allPeople = async (env) =>
   (await env.DB.prepare('SELECT * FROM people ORDER BY born IS NULL, born, created, id').all()).results;
 
-const view = ({ owner, ...person }, me) => ({ ...person, canDelete: me.admin || owner === me.id });
+const mayDelete = (me, owner) => me.can.includes('deleteAny') || owner === me.id;
+const view = ({ owner, ...item }, me, needed) => ({
+  ...item,
+  canDelete: me.can.includes(needed) && mayDelete(me, owner),
+});
 
 async function state(env, me) {
   const [people, album] = await Promise.all([
@@ -83,9 +101,10 @@ async function state(env, me) {
     env.DB.prepare(`SELECT id, owner, created FROM photos WHERE kind = 'album' ORDER BY created DESC, id`).all(),
   ]);
   return json({
-    admin: me.admin,
-    people: people.map((p) => view(p, me)),
-    album: album.results.map((p) => view(p, me)),
+    role: me.role,
+    can: me.can,
+    people: people.map((p) => view(p, me, 'add')),
+    album: album.results.map((p) => view(p, me, 'album')),
   });
 }
 
@@ -103,17 +122,20 @@ async function addPerson(request, env, me) {
   return json({ id }, 201);
 }
 
-async function editPerson(request, env, id) {
+async function editPerson(request, env, me, id) {
   const input = await body(request);
   const people = await allPeople(env);
-  if (!people.some((p) => p.id === id)) return fail('Ahli ini sudah dibuang.', 404);
-  const { value, error } = checkPerson(input, people, id);
+  const current = people.find((p) => p.id === id);
+  if (!current) return fail('Ahli ini sudah dibuang.', 404);
+  // Tanpa kebenaran `edit`, hanya nama diambil; yang lain kekal seperti asal.
+  const wanted = me.can.includes('edit') ? input : { ...current, name: input?.name };
+  const { value, error } = checkPerson(wanted, people, id);
   if (error) return fail(error, 400);
   const saved = await env.DB.prepare(
     `UPDATE people SET name = ?, born = ?, parent = ?, spouse = ?, version = version + 1
      WHERE id = ? AND version = ?`,
   )
-    .bind(value.name, value.born, value.parent, value.spouse, id, Number(input.version) || 0)
+    .bind(value.name, value.born, value.parent, value.spouse, id, Number(input?.version) || 0)
     .run();
   if (!saved.meta.changes) return fail('Orang lain baru ubah maklumat ini. Buka semula dan cuba lagi.', 409);
   return json({ id });
@@ -122,7 +144,7 @@ async function editPerson(request, env, id) {
 async function removePerson(env, me, id) {
   const person = await env.DB.prepare('SELECT owner, photo FROM people WHERE id = ?').bind(id).first();
   if (!person) return json({ ok: true });
-  if (!me.admin && person.owner !== me.id) return fail('Hanya admin atau orang yang menambah boleh buang.', 403);
+  if (!mayDelete(me, person.owner)) return fail('Hanya admin atau orang yang menambah boleh buang.', 403);
   const gone = await env.DB.prepare(
     `DELETE FROM people WHERE id = ?1
      AND NOT EXISTS (SELECT 1 FROM people WHERE parent = ?1 OR spouse = ?1)`,
@@ -177,7 +199,7 @@ async function addToAlbum(request, env, me) {
 
 async function removeFromAlbum(env, me, id) {
   const gone = await env.DB.prepare(`DELETE FROM photos WHERE id = ? AND kind = 'album' AND (? OR owner = ?)`)
-    .bind(id, me.admin ? 1 : 0, me.id)
+    .bind(id, me.can.includes('deleteAny') ? 1 : 0, me.id)
     .run();
   return gone.meta.changes ? json({ ok: true }) : fail('Hanya admin atau orang yang muat naik boleh buang.', 403);
 }

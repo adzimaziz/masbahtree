@@ -5,8 +5,9 @@ import { visitorKey } from '../src/auth.js';
 
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
 const ADMIN = '135791';
-const options = (FAMILY_PIN) => ({
-  workers: [{ configPath: './wrangler.jsonc', secrets: { FAMILY_PIN, ADMIN_PIN: ADMIN } }],
+const AHLI = '864209';
+const options = (ANAK_PIN) => ({
+  workers: [{ configPath: './wrangler.jsonc', secrets: { ANAK_PIN, ADMIN_PIN: ADMIN, AHLI_PIN: AHLI } }],
 });
 const server = createTestHarness(options('246810'));
 let origin;
@@ -119,10 +120,44 @@ test('portraits are replaced and album photos belong to the uploader', async () 
   assert.equal((await call('DELETE', `album/${pic}`)).status, 200);
 });
 
-test('changing the family PIN ends member sessions', async () => {
+test('the third level only updates names and photos', async () => {
+  const anak = await member();
+  const ahli = await member(AHLI);
+  const atuk = await add(anak, { name: 'Atuk', born: 1940 });
+  const ayah = await add(anak, { name: 'Ayah', parent: atuk, born: 1970 });
+
+  assert.equal((await ahli('POST', 'people', { name: 'Baru' })).status, 403);
+  assert.equal((await ahli('DELETE', `people/${ayah}`)).status, 403);
+  const change = { name: 'Ayah Ali', parent: null, spouse: null, born: 1800, version: 1 };
+  assert.equal((await ahli('PUT', `people/${ayah}`, change)).status, 200);
+  assert.equal((await ahli('PUT', `people/${ayah}/photo`, JPEG)).status, 201);
+  const mine = (await ahli('POST', 'album', JPEG)).data.id;
+  assert.equal((await anak('DELETE', `album/${mine}`)).status, 403);
+  assert.equal((await ahli('DELETE', `album/${mine}`)).status, 200);
+
+  const { role, people } = (await ahli('GET', 'state')).data;
+  const saved = people.find((p) => p.id === ayah);
+  assert.equal(role, 'ahli');
+  assert.deepEqual([saved.name, saved.parent, saved.born], ['Ayah Ali', atuk, 1970]);
+  assert.ok(people.every((p) => !p.canDelete));
+});
+
+test('signing in again with a lower PIN drops the higher rights', async () => {
   const call = await member();
+  const id = await add(call, { name: 'Ayah' });
+  assert.equal((await call('POST', 'login', { pin: AHLI })).status, 200);
+  assert.equal((await call('GET', 'state')).data.people[0].canDelete, false);
+  assert.equal((await call('DELETE', `people/${id}`)).status, 403);
+});
+
+test('changing one PIN ends only that level\'s sessions', async () => {
+  const call = await member();
+  const ahli = await member(AHLI);
   await server.update(options('112233'));
   assert.equal((await call('GET', 'state')).status, 401);
+  assert.equal((await ahli('GET', 'state')).status, 200);
+  await server.update(options(AHLI));
+  assert.equal((await ahli('GET', 'state')).status, 503);
   await server.update(options('1234'));
   assert.equal((await call('GET', 'state')).status, 503);
   await server.update(options('246810'));

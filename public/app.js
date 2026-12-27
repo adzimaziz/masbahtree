@@ -3,6 +3,8 @@ import { shrink } from './photo.js';
 import { layout } from './tree.js';
 
 const PIN_LENGTH = 6;
+const EMPTY = { role: null, can: [], people: [], album: [] };
+const LEVELS = { admin: 'Admin', anak: 'Anak-anak', ahli: 'Ahli keluarga' };
 const $ = (selector) => document.querySelector(selector);
 const view = $('#view');
 const nav = $('#nav');
@@ -11,7 +13,7 @@ const sheet = $('#sheet');
 const app = {
   open: false,
   tab: 'utama',
-  data: { admin: false, people: [], album: [] },
+  data: EMPTY,
   zoom: 0.8,
   query: '',
   pin: '',
@@ -64,7 +66,7 @@ function lock() {
   if (app.open) app.message = 'Masukkan PIN semula.';
   app.open = false;
   app.pin = '';
-  app.data = { admin: false, people: [], album: [] };
+  app.data = EMPTY;
   closeSheet();
 }
 
@@ -81,6 +83,7 @@ function report(error) {
 
 /* ---------- Paparan ---------- */
 
+const can = (permission) => app.data.can.includes(permission);
 const person = (id) => app.data.people.find((p) => p.id === id);
 const avatar = (src, name) =>
   src
@@ -123,8 +126,12 @@ const screens = {
     const withPhoto = people.filter((p) => p.photo).length;
     const newest = [...people].sort((a, b) => b.created - a.created).slice(0, 3);
     const share = `<div class="card"><div class="row"><span class="accent">${icon('ahli')}</span>
-<p>Sesiapa yang ada link dan PIN boleh masuk, letak nama dan gambar sendiri.</p></div>
+<p>Sesiapa yang ada link dan PIN boleh masuk. Semua boleh kemas kini nama dan gambar.</p></div>
 <button class="btn light wide" data-do="share" style="margin-top:12px">Kongsi link</button></div>`;
+    if (!people.length && !can('add')) {
+      return `${hero()}<div class="card"><h3>Pokok masih kosong</h3>
+<p class="soft" style="margin-top:6px">Admin atau anak-anak perlu tambah ahli dahulu. Lepas tu boleh kemas kini nama dan gambar di sini.</p></div>${share}${installCard()}`;
+    }
     if (!people.length) {
       return `${hero()}<div class="card"><h3>Mula dari generasi pertama</h3>
 <p class="soft" style="margin:6px 0 14px">Tambah datuk atau nenek dahulu, kemudian sambung anak-anak mereka.</p>
@@ -167,7 +174,7 @@ ${nodes.map((n) => `<button class="node" data-person="${esc(n.person.id)}" style
     return `<h2>Ahli keluarga</h2>
 <label for="search" style="margin-bottom:14px">Cari nama<input id="search" type="search" value="${esc(app.query)}"></label>
 <div class="card list" id="results">${matches()}</div>
-${app.data.admin ? '<p style="text-align:center">Masuk sebagai admin.</p>' : ''}
+<p style="text-align:center">Level PIN: <b>${esc(LEVELS[app.data.role])}</b></p>
 <button class="quiet" data-do="logout">Log keluar</button>`;
   },
 };
@@ -192,7 +199,9 @@ function render() {
   view.innerHTML = app.open ? screens[app.tab]() : pinScreen();
   nav.innerHTML = TABS.map(([id, label]) =>
     id === 'tambah'
-      ? `<button class="add" data-do="add"><b>${icon(id)}</b>${label}</button>`
+      ? can('add')
+        ? `<button class="add" data-do="add"><b>${icon('tambah')}</b>Tambah</button>`
+        : `<button class="add" data-do="find"><b>${icon('ubah')}</b>Ubah</button>`
       : `<button data-tab="${id}" ${app.tab === id ? 'aria-current="page"' : ''}>${icon(id)}${label}</button>`,
   ).join('');
   if (scroll && $('#tree')) [$('#tree').scrollLeft, $('#tree').scrollTop] = scroll;
@@ -244,6 +253,7 @@ function drawForm() {
   const hidden = f.id ? below(f.id) : new Set();
   const choices = app.data.people.filter((p) => !hidden.has(p.id));
   const linked = hidden.size > 1;
+  const full = can(f.id ? 'edit' : 'add');
   const kinds = [
     ['anak', 'Anak kepada'],
     ['pasangan', 'Pasangan kepada'],
@@ -251,14 +261,17 @@ function drawForm() {
   ];
   const option = (value, label, selected) =>
     `<option value="${esc(value)}" ${selected ? 'selected' : ''}>${esc(label)}</option>`;
+  const details = full
+    ? `<label for="kind">Hubungan<select id="kind">${kinds.map(([v, t]) => option(v, t, f.kind === v)).join('')}</select></label>
+<label for="who" ${f.kind === 'akar' ? 'hidden' : ''}>Siapa<select id="who" ${f.kind === 'akar' ? '' : 'required'}>${option('', 'Pilih nama', !f.who)}${choices.map((p) => option(p.id, p.name, f.who === p.id)).join('')}</select></label>
+<label for="born">Tahun lahir (tak wajib)<input id="born" type="number" inputmode="numeric" min="1800" max="${new Date().getFullYear()}" value="${esc(f.born)}"></label>`
+    : `<p class="soft" style="margin-top:14px">${esc(relation(f))}${f.born ? `, lahir ${esc(f.born)}` : ''}</p>`;
   openSheet(`<form id="person-form"><h2 id="sheet-title">${f.id ? 'Maklumat ahli' : 'Tambah ahli'}</h2>
 <label class="portrait">${avatar(f.preview ?? (f.photo && photoUrl(f.photo)), f.name)}
 <span>${f.preview || f.photo ? 'Tukar gambar' : 'Pilih gambar'}<br><span class="soft">Dari galeri atau kamera phone</span></span>
 <input id="portrait-file" type="file" accept="image/*"></label>
 <label for="name">Nama<input id="name" required maxlength="60" autocomplete="off" value="${esc(f.name)}"></label>
-<label for="kind">Hubungan<select id="kind">${kinds.map(([v, t]) => option(v, t, f.kind === v)).join('')}</select></label>
-<label for="who" ${f.kind === 'akar' ? 'hidden' : ''}>Siapa<select id="who" ${f.kind === 'akar' ? '' : 'required'}>${option('', 'Pilih nama', !f.who)}${choices.map((p) => option(p.id, p.name, f.who === p.id)).join('')}</select></label>
-<label for="born">Tahun lahir (tak wajib)<input id="born" type="number" inputmode="numeric" min="1800" max="${new Date().getFullYear()}" value="${esc(f.born)}"></label>
+${details}
 <div class="actions"><button type="button" class="btn light" data-do="close">Batal</button><button class="btn" id="save">Simpan</button></div>
 ${f.id && f.canDelete && !linked ? '<button type="button" class="quiet" data-do="delete-person">Buang ahli ini</button>' : ''}</form>`);
 }
@@ -363,6 +376,12 @@ async function confirmDelete(button, path, message) {
 
 const actions = {
   add: () => openForm(null),
+  find() {
+    app.tab = 'ahli';
+    render();
+    scrollTo(0, 0);
+    $('#search').focus();
+  },
   close: closeSheet,
   'delete-person': (button) => confirmDelete(button, `people/${app.form.id}`, `${app.form.name} dibuang`),
   'delete-photo': (button) => confirmDelete(button, `album/${button.dataset.id}`, 'Gambar dibuang'),

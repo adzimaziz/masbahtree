@@ -1,0 +1,23 @@
+/**
+ * Tiga level PIN. Untuk ubah siapa boleh buat apa, tukar senarai `can` sahaja.
+ *
+ * - add: tambah ahli, dan buang ahli yang dia sendiri tambah
+ * - edit: ubah hubungan dan tahun lahir
+ * - rename: ubah nama
+ * - portrait: tukar gambar ahli
+ * - album: tambah gambar album, dan buang gambar yang dia sendiri muat naik
+ * - deleteAny: buang mana-mana ahli atau gambar
+ */
+export const ROLES = {
+  admin: { secret: 'ADMIN_PIN', can: ['add', 'edit', 'rename', 'portrait', 'album', 'deleteAny'] },
+  anak: { secret: 'ANAK_PIN', can: ['add', 'edit', 'rename', 'portrait', 'album'] },
+  ahli: { secret: 'AHLI_PIN', can: ['rename', 'portrait', 'album'] },
+};
+
+export const isRole = (role) => Object.hasOwn(ROLES, role);
+
+/** Setiap PIN mesti 6 digit dan berlainan. */
+export function pinsReady(env) {
+  const pins = Object.values(ROLES).map(({ secret }) => env[secret]);
+  return pins.every((pin) => /^\d{6}$/.test(pin ?? '')) && new Set(pins).size === pins.length;
+}
