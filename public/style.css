@@ -48,12 +48,20 @@ body {
   font: 16px/1.5 Figtree, system-ui, sans-serif;
   overflow-x: clip;
 }
-/* Lapisan tetap, kerana background-attachment: fixed tidak stabil di iPhone. */
-body::before {
-  content: '';
+/*
+ * Lapisan tetap, kerana background-attachment: fixed tidak stabil di iPhone.
+ * Gambar yang lebih lebar dipotong di sini supaya halaman tidak pernah melebar.
+ */
+#latar {
   position: fixed;
-  inset: 0 -14vw 0 0;
+  inset: 0;
   z-index: -1;
+  overflow: hidden;
+}
+#latar::before {
+  content: '';
+  position: absolute;
+  inset: 0 -14vw 0 0;
   /* Lingkaran batang pokok: satu lingkaran untuk setiap generasi. */
   background: url('/lingkaran.webp') center / cover, linear-gradient(var(--sky1), var(--sky2) 55%, var(--sky3));
   transform: translateX(calc(var(--tab, 0) * -3.4vw));
@@ -94,6 +102,8 @@ button {
 }
 
 main {
+  /* Kad yang meluncur dari kanan akan melebarkan halaman dan zum latar jika tidak dipotong. */
+  overflow-x: clip;
   max-width: 480px;
   margin: auto;
   padding: calc(18px + env(safe-area-inset-top, 0px)) 16px calc(130px + var(--below));
