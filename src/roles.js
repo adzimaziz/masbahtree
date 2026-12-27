@@ -8,12 +8,12 @@
  * - edit: ubah hubungan dan tahun lahir
  * - rename: ubah nama, no telefon, alamat dan nota
  * - portrait: tukar gambar ahli
- * - album: tambah gambar album, dan buang gambar yang dia sendiri muat naik
+ * - album: tambah gambar album; admin sahaja, supaya ruang simpanan tidak cepat penuh
  * - deleteAny: buang mana-mana ahli atau gambar
  */
 export const ROLES = {
   admin: { secret: 'ADMIN_PIN', can: ['add', 'edit', 'rename', 'portrait', 'album', 'deleteAny'] },
-  anak: { secret: 'ANAK_PIN', can: ['add', 'edit', 'rename', 'portrait', 'album'] },
+  anak: { secret: 'ANAK_PIN', can: ['add', 'edit', 'rename', 'portrait'] },
   ahli: { secret: 'AHLI_PIN', can: [] },
 };
 
