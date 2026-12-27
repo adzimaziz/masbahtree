@@ -1,5 +1,5 @@
 import { esc, hero, icon, initials, photoUrl } from './art.js';
-import { shrink } from './photo.js';
+import { cropper, shrink } from './photo.js';
 import { family, layout, parentsOf } from './tree.js';
 
 const PIN_LENGTH = 6;
@@ -9,6 +9,7 @@ const $ = (selector) => document.querySelector(selector);
 const view = $('#view');
 const nav = $('#nav');
 const sheet = $('#sheet');
+const photoBox = $('#photo');
 
 const app = {
   open: false,
@@ -91,6 +92,7 @@ function lock() {
   app.pin = '';
   app.data = EMPTY;
   linkKeys.clear();
+  photoBox.close();
   closeSheet();
 }
 
@@ -251,7 +253,7 @@ let toastTimer;
 function toast(message) {
   const box = $('#toast');
   // Dialog berada di lapisan paling atas, jadi mesej mesti duduk di dalamnya.
-  (sheet.open ? sheet : document.body).append(box);
+  [photoBox, sheet].find((dialog) => dialog.open)?.append(box) ?? document.body.append(box);
   box.textContent = message;
   box.hidden = false;
   clearTimeout(toastTimer);
@@ -342,7 +344,7 @@ function openCard(p) {
     ['Alamat', esc(p.address)],
     ['Nota', esc(p.note)],
   ].filter(([, value]) => value);
-  openSheet(`<div class="portrait">${face(p)}<div><h2 id="sheet-title">${esc(p.name)}</h2>
+  openSheet(`<div class="portrait">${bigFace(p.photo && photoUrl(p.photo), p.name)}<div><h2 id="sheet-title">${esc(p.name)}</h2>
 <p class="soft" style="margin-top:4px">${esc(relation(p))}</p></div></div>
 ${facts.length ? `<dl>${facts.map(([label, value]) => `<dt>${label}</dt><dd>${value}</dd>`).join('')}</dl>` : ''}
 <div class="actions"><button class="btn light" data-do="share-person" data-id="${esc(p.id)}">Hantar link</button>
@@ -385,6 +387,24 @@ function partnerField(f) {
 /** Anak disambung kepada pasangan yang dipilih; itu yang menentukan perkahwinannya. */
 const parentId = (f) => (f.with && f.with !== UNSURE ? f.with : f.who);
 
+const currentPhoto = (f) => f.preview ?? (f.photo && photoUrl(f.photo));
+
+/** Gambar yang boleh ditekan untuk tengok besar. Tanpa gambar, tiada apa untuk dibuka. */
+const bigFace = (src, name) =>
+  src ? `<button type="button" class="look" data-do="view-photo" aria-label="Tengok gambar besar">${avatar(src, name)}</button>` : avatar(src, name);
+
+function portraitField(f) {
+  const src = currentPhoto(f);
+  if (!src) {
+    return `<label class="portrait">${avatar(null, f.name)}
+<span>Pilih gambar<br><span class="soft">Dari galeri atau kamera phone</span></span>
+<input id="portrait-file" type="file" accept="image/*"></label>`;
+  }
+  return `<div class="portrait">${bigFace(src, f.name)}
+<div><button type="button" class="btn light" data-do="edit-photo">Edit gambar</button>
+<p class="soft" style="margin-top:6px">Tekan gambar untuk tengok</p></div></div>`;
+}
+
 function drawForm() {
   const f = app.form;
   const hidden = f.id ? below(f.id) : new Set();
@@ -403,9 +423,7 @@ function drawForm() {
 <label for="born">Tahun lahir (tak wajib)<input id="born" type="number" inputmode="numeric" min="1800" max="${new Date().getFullYear()}" value="${esc(f.born)}"></label>`
     : `<p class="soft" style="margin-top:14px">${esc(relation(f))}${f.born ? `, lahir ${esc(f.born)}` : ''}</p>`;
   openSheet(`<form id="person-form"><h2 id="sheet-title">${f.id ? 'Maklumat ahli' : 'Tambah ahli'}</h2>
-<label class="portrait">${avatar(f.preview ?? (f.photo && photoUrl(f.photo)), f.name)}
-<span>${f.preview || f.photo ? 'Tukar gambar' : 'Pilih gambar'}<br><span class="soft">Dari galeri atau kamera phone</span></span>
-<input id="portrait-file" type="file" accept="image/*"></label>
+${portraitField(f)}
 <label for="name">Nama<input id="name" required maxlength="60" autocomplete="off" autocapitalize="characters" value="${esc(f.name)}"></label>
 ${details}
 <label for="phone">No telefon (tak wajib)<input id="phone" type="tel" maxlength="40" autocomplete="off" value="${esc(f.phone)}"></label>
@@ -414,6 +432,68 @@ ${details}
 <div class="actions"><button type="button" class="btn light" data-do="close">Batal</button><button class="btn" id="save">Simpan</button></div>
 ${f.id ? '<button type="button" class="quiet" data-do="share-person">Hantar link halaman ini</button>' : ''}
 ${f.id && f.canDelete && !linked ? '<button type="button" class="quiet" data-do="delete-person">Buang ahli ini</button>' : ''}</form>`);
+}
+
+/* ---------- Tengok dan crop gambar ahli ---------- */
+
+function openPhotoBox(html) {
+  // Mesej mesti dikeluarkan dahulu supaya tidak hilang bersama isi lama.
+  document.body.append($('#toast'));
+  photoBox.innerHTML = html;
+  if (!photoBox.open) photoBox.showModal();
+}
+
+function viewPhoto(button) {
+  const src = button.querySelector('img').src;
+  const name = app.form?.name || $('#sheet-title').textContent;
+  openPhotoBox(`<h2 id="photo-title">${esc(app.form && !app.form.name ? 'Gambar ahli' : name)}</h2>
+<img class="full" src="${esc(src)}" alt="Gambar ${esc(name)}">
+<div class="actions"><button class="btn" data-do="close-photo">Tutup</button></div>`);
+}
+
+let crop = null;
+
+/** `source` ialah fail yang dipilih, atau alamat gambar yang sudah disimpan. */
+async function openCrop(source, at) {
+  const url = source instanceof Blob ? URL.createObjectURL(source) : source;
+  const drop = () => source instanceof Blob && URL.revokeObjectURL(url);
+  openPhotoBox(`<h2 id="photo-title">Edit gambar</h2>
+<p class="soft" style="margin-top:4px">Seret untuk gerak. Cubit atau guna slider untuk zum.</p>
+<div class="crop" tabindex="0" role="group" aria-label="Kedudukan gambar, guna anak panah untuk gerak"></div>
+<label for="crop-zoom">Zum<input id="crop-zoom" type="range" min="1" max="5" step="0.01" value="1"></label>
+<label class="btn light wide">Pilih gambar lain<input id="portrait-file" type="file" accept="image/*"></label>
+<div class="actions"><button class="btn light" data-do="close-photo">Batal</button><button class="btn" data-do="use-photo" disabled>Guna gambar</button></div>`);
+  const stage = photoBox.querySelector('.crop');
+  crop = null;
+  try {
+    const tool = await cropper(stage, $('#crop-zoom'), url, at);
+    if (!stage.isConnected) return drop();
+    crop = { ...tool, source, drop };
+    photoBox.querySelector('[data-do=use-photo]').disabled = false;
+  } catch {
+    drop();
+    if (!stage.isConnected) return;
+    photoBox.close();
+    toast('Gambar itu tak boleh dibuka. Cuba JPG atau PNG.');
+  }
+}
+
+async function usePhoto(button) {
+  const form = app.form;
+  const { result, source, spot } = crop;
+  button.disabled = true;
+  try {
+    const blob = await result();
+    if (app.form !== form || !photoBox.open) return;
+    if (form.preview) URL.revokeObjectURL(form.preview);
+    // Gambar asal disimpan sementara supaya crop boleh dibetulkan sebelum tekan Simpan.
+    Object.assign(form, { blob, source, spot, preview: URL.createObjectURL(blob) });
+    drawForm();
+    photoBox.close();
+  } catch {
+    button.disabled = false;
+    toast('Gambar itu tak boleh diproses. Cuba gambar lain.');
+  }
 }
 
 async function savePerson() {
@@ -467,7 +547,7 @@ async function uploadAlbum(files) {
   let problem = null;
   for (const file of files) {
     try {
-      const blob = await shrink(file, { size: 1400 }).catch(() => {
+      const blob = await shrink(file).catch(() => {
         throw new ApiError('Ada gambar yang tak boleh dibuka. Cuba JPG atau PNG.', 400);
       });
       await api('POST', 'album', blob);
@@ -535,6 +615,10 @@ const actions = {
     $('#search').focus();
   },
   close: closeSheet,
+  'view-photo': viewPhoto,
+  'edit-photo': () => openCrop(app.form.source ?? currentPhoto(app.form), app.form.spot),
+  'use-photo': usePhoto,
+  'close-photo': () => photoBox.close(),
   'delete-person': (button) => confirmDelete(button, `people/${app.form.id}`, `${app.form.name} dibuang`),
   'delete-photo': (button) => confirmDelete(button, `album/${button.dataset.id}`, 'Gambar dibuang'),
   share: () => shareLink('Keluarga Masbah', 'Pokok keluarga kita', `${location.origin}/`),
@@ -613,27 +697,29 @@ document.addEventListener('input', ({ target }) => {
   }
 });
 
-document.addEventListener('change', async ({ target }) => {
+document.addEventListener('change', ({ target }) => {
   if (target.type !== 'file' || !target.files.length) return;
   if (target.id === 'album-file') {
     uploadAlbum([...target.files]);
     return;
   }
-  const form = app.form;
-  try {
-    const blob = await shrink(target.files[0], { size: 480, square: true });
-    if (app.form !== form) return;
-    if (form.preview) URL.revokeObjectURL(form.preview);
-    Object.assign(form, { blob, preview: URL.createObjectURL(blob) });
-    drawForm();
-  } catch {
-    toast('Gambar itu tak boleh dibuka. Cuba JPG atau PNG.');
-  }
+  const [file] = target.files;
+  // Kosongkan supaya fail yang sama boleh dipilih sekali lagi.
+  target.value = '';
+  crop?.drop();
+  openCrop(file);
 });
 
 document.addEventListener('submit', (event) => {
   event.preventDefault();
   if (event.target.id === 'person-form') savePerson();
+});
+
+photoBox.addEventListener('close', () => {
+  crop?.drop();
+  crop = null;
+  (sheet.open ? sheet : document.body).append($('#toast'));
+  photoBox.innerHTML = '';
 });
 
 sheet.addEventListener('close', () => {

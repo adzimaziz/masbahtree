@@ -493,6 +493,56 @@ dd a {
   height: 84px;
   font-size: 26px;
 }
+form .portrait {
+  margin-top: 14px;
+}
+.look {
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  cursor: zoom-in;
+}
+.crop {
+  position: relative;
+  width: min(100%, 48vh);
+  aspect-ratio: 1;
+  margin: 14px auto 0;
+  overflow: hidden;
+  border-radius: 20px;
+  background: var(--ink);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.crop:focus-visible {
+  outline: 3px solid var(--deep);
+}
+.crop img {
+  position: absolute;
+  max-width: none;
+  height: auto;
+  pointer-events: none;
+}
+/* Bulatan menunjukkan bahagian yang kelihatan dalam pokok. */
+.crop::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  box-shadow: 0 0 0 100vmax #0009;
+  outline: 2px solid #fff;
+  outline-offset: -2px;
+  pointer-events: none;
+}
+input[type='range'] {
+  padding: 0;
+  accent-color: var(--deep);
+}
+#photo .wide {
+  margin-top: 12px;
+}
 dialog {
   width: min(480px, 100%);
   max-width: none;
