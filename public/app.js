@@ -1,4 +1,5 @@
 import { esc, hero, icon, initials, photoUrl } from './art.js';
+import { glaze } from './glass.js';
 import { cropper, shrink } from './photo.js';
 import { family, layout, parentsOf } from './tree.js';
 
@@ -229,8 +230,8 @@ ${can('album') ? '<p class="soft" style="margin-top:6px">Tambah gambar ramai-ram
     return `<h2>Ahli keluarga</h2>
 <label for="search" style="margin-bottom:14px">Cari nama<input id="search" type="search" value="${esc(app.query)}"></label>
 <div class="card list" id="results">${matches()}</div>
-<p style="text-align:center">Level PIN: <b>${esc(LEVELS[app.data.role])}</b></p>
-<button class="quiet" data-do="logout">Log keluar</button>`;
+<div class="card"><p style="text-align:center">Level PIN: <b>${esc(LEVELS[app.data.role])}</b></p>
+<button class="btn light wide" data-do="logout" style="margin-top:12px">Log keluar</button></div>`;
   },
 };
 
@@ -260,7 +261,9 @@ function render() {
         : `<button class="add" data-do="find"><b>${icon('cari')}</b>Cari</button>`
       : `<button data-tab="${id}" ${app.tab === id ? 'aria-current="page"' : ''}>${icon(id)}${label}</button>`,
   ).join('');
+  nav.style.setProperty('--tab', TABS.findIndex(([id]) => id === app.tab));
   if (scroll && $('#tree')) [$('#tree').scrollLeft, $('#tree').scrollTop] = scroll;
+  glaze();
 }
 
 let toastTimer;
@@ -720,6 +723,7 @@ document.addEventListener('input', ({ target }) => {
   if (target.id === 'search') {
     app.query = target.value;
     $('#results').innerHTML = matches();
+    glaze();
   } else if (app.form && ['name', 'kind', 'who', 'with', 'born', 'dead', 'died', 'divorced', 'phone', 'address', 'note'].includes(target.id)) {
     app.form[target.id] = target.value;
     if (target.id === 'kind') {
