@@ -10,9 +10,10 @@ Semua langkah boleh dibuat dalam browser phone, di [dashboard Cloudflare](https:
 
 1. Buka **Workers & Pages**, tekan **Create application**, pilih **GitHub**, kemudian pilih repo `masbahtree`.
 2. Biarkan tetapan asal (deploy command `npx wrangler deploy`), pastikan branch `main`, dan tekan **Save and Deploy**. Pangkalan data D1 dicipta sendiri semasa deploy.
-3. Buka apps itu di Cloudflare, masuk ke **Settings**, **Variables and Secrets**, dan tambah dua secret. Setiap satu tepat 6 digit, dan mesti berlainan:
-   - `FAMILY_PIN`: untuk semua ahli keluarga.
-   - `ADMIN_PIN`: untuk anda sahaja. Admin boleh buang mana-mana ahli atau gambar.
+3. Buka apps itu di Cloudflare, masuk ke **Settings**, **Variables and Secrets**, dan tambah tiga secret. Setiap satu tepat 6 digit, dan mesti berlainan:
+   - `ADMIN_PIN`: untuk anda sahaja.
+   - `ANAK_PIN`: untuk anak-anak yang menyusun pokok keluarga.
+   - `AHLI_PIN`: untuk ahli lain yang hanya kemas kini nama dan gambar.
 4. Buka link `workers.dev` yang diberi dan kongsi dengan keluarga.
 
 Kalau deploy gagal dengan ralat kebenaran D1, token build perlu kebenaran tambahan: cipta API token dengan kebenaran asal Workers Builds serta **D1: Edit**, pilih token itu dalam **Settings**, **Builds**, dan deploy semula.
@@ -21,8 +22,18 @@ Untuk tukar PIN, ubah secret yang sama. Semua yang masuk dengan PIN lama perlu m
 
 ## Peraturan apps
 
-- Semua yang ada PIN keluarga boleh tambah dan ubah maklumat ahli.
-- Hanya admin, atau phone yang menambahnya, boleh buang ahli atau gambar album.
+| | Admin | Anak-anak | Ahli |
+| --- | --- | --- | --- |
+| Tengok pokok, ahli dan album | Ya | Ya | Ya |
+| Ubah nama dan gambar ahli | Ya | Ya | Ya |
+| Tambah gambar album | Ya | Ya | Ya |
+| Tambah ahli, ubah hubungan dan tahun lahir | Ya | Ya | Tidak |
+| Buang ahli atau gambar | Semua | Yang ditambah dari phone sendiri | Gambar album sendiri sahaja |
+
+Setiap ahli ada link sendiri. Buka ahli itu dan tekan **Hantar link halaman ini**. Penerima masih perlu masukkan PIN, kemudian terus sampai ke halaman itu.
+
+Kebenaran setiap level ada dalam `src/roles.js`.
+
 - Ahli yang ada anak atau pasangan dalam pokok tidak boleh dibuang sebelum mereka dipindahkan.
 - PIN salah 5 kali dari sambungan yang sama akan disekat selama 15 minit.
 
@@ -32,7 +43,7 @@ Perlukan Node 22.
 
 ```sh
 npm install
-cp .dev.vars.example .dev.vars   # isi dua PIN 6 digit
+cp .dev.vars.example .dev.vars   # isi tiga PIN 6 digit
 npm run dev
 npm test
 ```

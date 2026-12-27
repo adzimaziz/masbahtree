@@ -1,3 +1,5 @@
+import { ROLES, isRole } from './roles.js';
+
 const enc = new TextEncoder();
 const COOKIE = '__Host-sesi';
 const SESSION_MS = 180 * 24 * 60 * 60 * 1000;
@@ -21,13 +23,8 @@ function same(a, b) {
   return diff === 0;
 }
 
-export function pinsReady(env) {
-  const ok = (p) => /^\d{6}$/.test(p ?? '');
-  return ok(env.FAMILY_PIN) && ok(env.ADMIN_PIN) && env.FAMILY_PIN !== env.ADMIN_PIN;
-}
-
 // PIN menjadi sebahagian kunci, jadi menukar PIN menamatkan sesi lama untuk peranan itu.
-const signingKey = (env, secret, role) => `${secret}:${role === 'admin' ? env.ADMIN_PIN : env.FAMILY_PIN}`;
+const signingKey = (env, secret, role) => `${secret}:${env[ROLES[role].secret]}`;
 
 export async function readSession(request, env, secret) {
   const raw = (request.headers.get('Cookie') ?? '')
@@ -35,9 +32,9 @@ export async function readSession(request, env, secret) {
     .find((c) => c.startsWith(`${COOKIE}=`))
     ?.slice(COOKIE.length + 1);
   const [id, role, expires, mac] = (raw ?? '').split('.');
-  if (!mac || !['ahli', 'admin'].includes(role) || !(Number(expires) > Date.now())) return null;
+  if (!mac || !isRole(role) || !(Number(expires) > Date.now())) return null;
   const expected = await hmac(signingKey(env, secret, role), `${id}.${role}.${expires}`);
-  return same(mac, expected) ? { id, admin: role === 'admin' } : null;
+  return same(mac, expected) ? { id, role, can: ROLES[role].can } : null;
 }
 
 async function makeCookie(env, secret, id, role) {
@@ -75,10 +72,11 @@ export async function login(request, env, secret, pin) {
     return { error: 'limit' };
   }
 
-  const [given, family, admin] = await Promise.all(
-    [String(pin), env.FAMILY_PIN, env.ADMIN_PIN].map((p) => hmac(secret, `pin:${p}`)),
-  );
-  const role = same(given, admin) ? 'admin' : same(given, family) ? 'ahli' : null;
+  const given = await hmac(secret, `pin:${pin}`);
+  let role = null;
+  for (const [name, { secret: key }] of Object.entries(ROLES)) {
+    if (same(given, await hmac(secret, `pin:${env[key]}`))) role = name;
+  }
   if (!role) return { error: 'pin' };
 
   await forget();
