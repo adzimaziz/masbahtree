@@ -127,11 +127,11 @@ const screens = {
     const withPhoto = people.filter((p) => p.photo).length;
     const newest = [...people].sort((a, b) => b.created - a.created).slice(0, 3);
     const share = `<div class="card"><div class="row"><span class="accent">${icon('ahli')}</span>
-<p>Sesiapa yang ada link dan PIN boleh masuk. Semua boleh kemas kini nama dan gambar.</p></div>
+<p>Sesiapa yang ada link dan PIN boleh masuk. ${can('rename') ? 'PIN ahli hanya boleh tengok.' : 'PIN anda untuk tengok sahaja.'}</p></div>
 <button class="btn light wide" data-do="share" style="margin-top:12px">Kongsi link</button></div>`;
     if (!people.length && !can('add')) {
       return `${hero()}<div class="card"><h3>Pokok masih kosong</h3>
-<p class="soft" style="margin-top:6px">Admin atau anak-anak perlu tambah ahli dahulu. Lepas tu boleh kemas kini nama dan gambar di sini.</p></div>${share}${installCard()}`;
+<p class="soft" style="margin-top:6px">Ahli keluarga akan keluar di sini selepas admin atau anak-anak tambah.</p></div>${share}${installCard()}`;
     }
     if (!people.length) {
       return `${hero()}<div class="card"><h3>Mula dari generasi pertama</h3>
@@ -150,7 +150,7 @@ const screens = {
     const { people } = app.data;
     if (!people.length) return screens.utama();
     const { width, height, nodes, lines } = layout(people);
-    return `<h2>Pokok keluarga</h2><p class="soft">Leret untuk bergerak. Tekan gambar untuk tengok atau ubah.</p>
+    return `<h2>Pokok keluarga</h2><p class="soft">Leret untuk bergerak. Tekan gambar untuk tengok${can('rename') ? ' atau ubah' : ' maklumat'}.</p>
 <div class="zoom"><button class="btn light" data-zoom="-0.15" aria-label="Kecilkan">−</button>
 <button class="btn light" data-zoom="0.15" aria-label="Besarkan">+</button>
 <button class="btn light" data-zoom="fit">Muat skrin</button></div>
@@ -166,7 +166,8 @@ ${nodes.map((n) => `<button class="node" data-person="${esc(n.person.id)}" style
     const photos = album.length
       ? `<div class="album">${album.map((a, i) => `<button data-photo="${esc(a.id)}"><img src="${esc(photoUrl(a.id))}" alt="Gambar keluarga ${i + 1}" loading="lazy"></button>`).join('')}</div>`
       : `<div class="card"><h3>Belum ada gambar kenduri atau raya</h3>
-<p class="soft" style="margin-top:6px">Semua ahli boleh tambah gambar ramai-ramai di sini.</p></div>`;
+${can('album') ? '<p class="soft" style="margin-top:6px">Tambah gambar ramai-ramai di sini.</p>' : ''}</div>`;
+    if (!can('album')) return `<h2 style="margin-bottom:14px">Album</h2>${photos}`;
     return `<h2 style="margin-bottom:14px">Album</h2>${photos}
 <label class="btn">${app.busy ? 'Sedang muat naik' : 'Tambah gambar'}<input id="album-file" type="file" accept="image/*" multiple ${app.busy ? 'disabled' : ''}></label>`;
   },
@@ -203,7 +204,7 @@ function render() {
     id === 'tambah'
       ? can('add')
         ? `<button class="add" data-do="add"><b>${icon('tambah')}</b>Tambah</button>`
-        : `<button class="add" data-do="find"><b>${icon('ubah')}</b>Ubah</button>`
+        : `<button class="add" data-do="find"><b>${icon('cari')}</b>Cari</button>`
       : `<button data-tab="${id}" ${app.tab === id ? 'aria-current="page"' : ''}>${icon(id)}${label}</button>`,
   ).join('');
   if (scroll && $('#tree')) [$('#tree').scrollLeft, $('#tree').scrollTop] = scroll;
@@ -244,7 +245,7 @@ function followLink() {
   if (!id || !app.open) return;
   history.replaceState(null, '', location.pathname);
   const target = person(id);
-  if (target) openForm(target);
+  if (target) openPerson(target);
   else toast('Ahli dalam link ini sudah tiada dalam pokok.');
 }
 
@@ -268,6 +269,24 @@ function openSheet(html) {
 
 function closeSheet() {
   if (sheet.open) sheet.close();
+}
+
+const openPerson = (p) => (can('rename') ? openForm(p) : openCard(p));
+
+/** Halaman tengok sahaja. */
+function openCard(p) {
+  const phone = p.phone && `<a href="tel:${esc(p.phone.replace(/[^\d+]/g, ''))}">${esc(p.phone)}</a>`;
+  const facts = [
+    ['Tahun lahir', esc(p.born)],
+    ['No telefon', phone],
+    ['Alamat', esc(p.address)],
+    ['Nota', esc(p.note)],
+  ].filter(([, value]) => value);
+  openSheet(`<div class="portrait">${face(p)}<div><h2 id="sheet-title">${esc(p.name)}</h2>
+<p class="soft" style="margin-top:4px">${esc(relation(p))}</p></div></div>
+${facts.length ? `<dl>${facts.map(([label, value]) => `<dt>${label}</dt><dd>${value}</dd>`).join('')}</dl>` : ''}
+<div class="actions"><button class="btn light" data-do="share-person" data-id="${esc(p.id)}">Hantar link</button>
+<button class="btn" data-do="close">Tutup</button></div>`);
 }
 
 function openForm(p) {
@@ -348,7 +367,7 @@ async function savePerson() {
 
 function openAdded(p) {
   openSheet(`<h2 id="sheet-title">${esc(p.name)} ditambah</h2>
-<p class="soft" style="margin-top:8px">Hantar link ini kepada orangnya. Lepas masukkan PIN, dia terus sampai ke halaman sendiri untuk kemas kini nama dan gambar.</p>
+<p class="soft" style="margin-top:8px">Hantar link ini kepada orangnya. Lepas masukkan PIN, dia terus sampai ke halaman ini. PIN ahli hanya boleh tengok; untuk ubah, dia perlukan PIN anak-anak.</p>
 <div class="actions"><button class="btn light" data-do="close">Siap</button>
 <button class="btn" data-do="share-person" data-id="${esc(p.id)}">Hantar link</button></div>`);
 }
@@ -433,7 +452,7 @@ const actions = {
   share: () => shareLink('Keluarga Masbah', 'Pokok keluarga kita', `${location.origin}/`),
   'share-person'(button) {
     const id = button.dataset.id ?? app.form.id;
-    return shareLink('Keluarga Masbah', 'Kemas kini nama dan gambar di sini', linkTo(id));
+    return shareLink('Keluarga Masbah', 'Halaman dalam pokok keluarga kita', linkTo(id));
   },
   async install() {
     const prompt = app.installPrompt;
@@ -479,7 +498,7 @@ document.addEventListener('click', (event) => {
     render();
     scrollTo(0, 0);
   } else if (zoom) setZoom(zoom);
-  else if (personId) openForm(person(personId));
+  else if (personId) openPerson(person(personId));
   else if (photoId) openPhoto(photoId);
   else actions[button.dataset.do]?.(button);
 });

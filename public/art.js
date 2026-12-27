@@ -15,7 +15,7 @@ const PATHS = {
   pokok:
     '<rect x="9" y="3" width="6" height="5" rx="1.5"/><rect x="2" y="16" width="6" height="5" rx="1.5"/><rect x="16" y="16" width="6" height="5" rx="1.5"/><path d="M12 8v4M5 16v-4h14v4"/>',
   tambah: '<path d="M12 5v14M5 12h14"/>',
-  ubah: '<path d="M4 20h4L20 8l-4-4L4 16zM13 7l4 4"/>',
+  cari: '<circle cx="11" cy="11" r="7"/><path d="m16 16 5 5"/>',
   album: '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="m4 18 5-4 3 2 4-4 5 5"/>',
   ahli: '<circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-6 7-6s7 2 7 6M16 4a4 4 0 0 1 0 8M18 15c3 1 4 3 4 6"/>',
 };

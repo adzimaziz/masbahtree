@@ -1,5 +1,6 @@
 /**
  * Tiga level PIN. Untuk ubah siapa boleh buat apa, tukar senarai `can` sahaja.
+ * Semua level boleh tengok; senarai kosong bermaksud tengok sahaja.
  *
  * - add: tambah ahli, dan buang ahli yang dia sendiri tambah
  * - edit: ubah hubungan dan tahun lahir
@@ -11,7 +12,7 @@
 export const ROLES = {
   admin: { secret: 'ADMIN_PIN', can: ['add', 'edit', 'rename', 'portrait', 'album', 'deleteAny'] },
   anak: { secret: 'ANAK_PIN', can: ['add', 'edit', 'rename', 'portrait', 'album'] },
-  ahli: { secret: 'AHLI_PIN', can: ['rename', 'portrait', 'album'] },
+  ahli: { secret: 'AHLI_PIN', can: [] },
 };
 
 export const isRole = (role) => Object.hasOwn(ROLES, role);

@@ -120,26 +120,30 @@ test('portraits are replaced and album photos belong to the uploader', async () 
   assert.equal((await call('DELETE', `album/${pic}`)).status, 200);
 });
 
-test('the third level only updates names and photos', async () => {
+test('the third level can look at everything and change nothing', async () => {
   const anak = await member();
   const ahli = await member(AHLI);
-  const atuk = await add(anak, { name: 'Atuk', born: 1940 });
-  const ayah = await add(anak, { name: 'Ayah', parent: atuk, born: 1970 });
+  const id = await add(anak, { name: 'Ayah', phone: '012' });
+  const portrait = (await anak('PUT', `people/${id}/photo`, JPEG)).data.id;
+  const pic = (await anak('POST', 'album', JPEG)).data.id;
 
-  assert.equal((await ahli('POST', 'people', { name: 'Baru' })).status, 403);
-  assert.equal((await ahli('DELETE', `people/${ayah}`)).status, 403);
-  const change = { name: 'Ayah Ali', parent: null, spouse: null, born: 1800, version: 1 };
-  assert.equal((await ahli('PUT', `people/${ayah}`, change)).status, 200);
-  assert.equal((await ahli('PUT', `people/${ayah}/photo`, JPEG)).status, 201);
-  const mine = (await ahli('POST', 'album', JPEG)).data.id;
-  assert.equal((await anak('DELETE', `album/${mine}`)).status, 403);
-  assert.equal((await ahli('DELETE', `album/${mine}`)).status, 200);
+  const attempts = [
+    ['POST', 'people', { name: 'Baru' }],
+    ['PUT', `people/${id}`, { name: 'Lain', phone: '', version: 1 }],
+    ['PUT', `people/${id}/photo`, JPEG],
+    ['DELETE', `people/${id}`],
+    ['POST', 'album', JPEG],
+    ['DELETE', `album/${pic}`],
+  ];
+  for (const [method, path, data] of attempts) {
+    assert.equal((await ahli(method, path, data)).status, 403, `${method} ${path}`);
+  }
 
-  const { role, people } = (await ahli('GET', 'state')).data;
-  const saved = people.find((p) => p.id === ayah);
-  assert.equal(role, 'ahli');
-  assert.deepEqual([saved.name, saved.parent, saved.born], ['AYAH ALI', atuk, 1970]);
-  assert.ok(people.every((p) => !p.canDelete));
+  const { role, can, people, album } = (await ahli('GET', 'state')).data;
+  assert.deepEqual([role, can], ['ahli', []]);
+  assert.deepEqual([people[0].name, people[0].phone, people[0].photo], ['AYAH', '012', portrait]);
+  assert.ok([...people, ...album].every((item) => !item.canDelete));
+  assert.equal((await ahli('GET', `photos/${pic}`)).status, 200);
 });
 
 test('signing in again with a lower PIN drops the higher rights', async () => {
@@ -150,23 +154,22 @@ test('signing in again with a lower PIN drops the higher rights', async () => {
   assert.equal((await call('DELETE', `people/${id}`)).status, 403);
 });
 
-test('phone, address and note are optional, open to every level, and never wiped by older clients', async () => {
+test('phone, address and note are optional and never wiped by older clients', async () => {
   const anak = await member();
-  const ahli = await member(AHLI);
   const id = await add(anak, { name: 'Ayah' });
-  const person = async () => (await ahli('GET', 'state')).data.people[0];
+  const person = async () => (await anak('GET', 'state')).data.people[0];
   assert.deepEqual([(await person()).phone, (await person()).address, (await person()).note], ['', '', '']);
 
   const details = { phone: '+60 12-000 0000', address: 'No 1\nJalan Contoh', note: 'Suka durian' };
-  assert.equal((await ahli('PUT', `people/${id}`, { name: 'ayah', ...details, version: 1 })).status, 200);
+  assert.equal((await anak('PUT', `people/${id}`, { name: 'ayah', ...details, version: 1 })).status, 200);
   assert.equal((await anak('PUT', `people/${id}`, { name: 'ayah', version: 2 })).status, 200);
   const { phone, address, note } = await person();
   assert.deepEqual({ phone, address, note }, details);
-  assert.equal((await ahli('PUT', `people/${id}`, { name: 'ayah', phone: '', version: 3 })).status, 200);
+  assert.equal((await anak('PUT', `people/${id}`, { name: 'ayah', phone: '', version: 3 })).status, 200);
   assert.equal((await person()).phone, '');
 
   for (const bad of [{ phone: 'telefon' }, { address: 'a'.repeat(301) }, { note: 'a'.repeat(1001) }]) {
-    assert.equal((await ahli('PUT', `people/${id}`, { name: 'ayah', ...bad, version: 4 })).status, 400);
+    assert.equal((await anak('PUT', `people/${id}`, { name: 'ayah', ...bad, version: 4 })).status, 400);
   }
 });
 
