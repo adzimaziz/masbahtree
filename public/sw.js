@@ -1,5 +1,5 @@
 // Simpan rangka apps sahaja. Nama dan gambar keluarga tidak pernah masuk ke cache ini.
-const CACHE = 'rangka-v3';
+const CACHE = 'rangka-v4';
 const SHELL = [
   '/',
   '/style.css',

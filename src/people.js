@@ -1,6 +1,11 @@
+/** Nama sentiasa huruf besar, termasuk nama yang disimpan sebelum peraturan ini. */
+export const upperName = (name) => name.toUpperCase();
+
+const text = (value) => (typeof value === 'string' ? value.trim() : '');
+
 /** Semak maklumat ahli. Pulangkan { value } yang bersih atau { error } untuk dipaparkan. */
 export function checkPerson(input, people, id = null) {
-  const name = typeof input?.name === 'string' ? input.name.trim().replace(/\s+/g, ' ') : '';
+  const name = upperName(text(input?.name).replace(/\s+/g, ' '));
   if (!name || name.length > 60) return { error: 'Nama mesti antara 1 hingga 60 huruf.' };
 
   let born = null;
@@ -10,6 +15,13 @@ export function checkPerson(input, people, id = null) {
       return { error: 'Tahun lahir tidak sah.' };
     }
   }
+
+  const phone = text(input.phone);
+  if (phone.length > 40 || !/^[\d\s()+/-]*$/.test(phone)) return { error: 'No telefon tidak sah. Guna nombor sahaja.' };
+  const address = text(input.address);
+  if (address.length > 300) return { error: 'Alamat terlalu panjang. Had 300 huruf.' };
+  const note = text(input.note);
+  if (note.length > 1000) return { error: 'Nota terlalu panjang. Had 1000 huruf.' };
 
   const byId = new Map(people.map((p) => [p.id, p]));
   const parent = input.parent || null;
@@ -29,7 +41,7 @@ export function checkPerson(input, people, id = null) {
       return { error: 'Ahli ini sudah ada pasangan yang disambung padanya. Ubah pasangan itu dahulu.' };
     }
   }
-  return { value: { name, born, parent, spouse } };
+  return { value: { name, born, parent, spouse, phone, address, note } };
 }
 
 /** Ahli itu sendiri, serta semua yang disambung di bawahnya. */

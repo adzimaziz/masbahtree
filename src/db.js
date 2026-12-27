@@ -12,6 +12,13 @@ const SCHEMA = [
     owner TEXT NOT NULL, created INTEGER NOT NULL)`,
 ];
 
+// Lajur yang ditambah selepas apps mula digunakan. Tambah di hujung sahaja; data lama kekal.
+const ADDED_COLUMNS = {
+  phone: `TEXT NOT NULL DEFAULT ''`,
+  address: `TEXT NOT NULL DEFAULT ''`,
+  note: `TEXT NOT NULL DEFAULT ''`,
+};
+
 const ready = new WeakMap();
 
 /** Sediakan jadual sekali bagi setiap instance, dan pulangkan rahsia sesi. */
@@ -28,9 +35,24 @@ export function prepare(db) {
 
 async function setup(db) {
   await db.batch(SCHEMA.map((sql) => db.prepare(sql)));
+  await addColumns(db);
   const fresh = [...crypto.getRandomValues(new Uint8Array(32))]
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('');
   await db.prepare(`INSERT OR IGNORE INTO settings VALUES ('session_secret', ?)`).bind(fresh).run();
   return db.prepare(`SELECT value FROM settings WHERE key = 'session_secret'`).first('value');
+}
+
+async function addColumns(db) {
+  const { results } = await db.prepare('PRAGMA table_info(people)').all();
+  const existing = new Set(results.map((column) => column.name));
+  for (const [name, type] of Object.entries(ADDED_COLUMNS)) {
+    if (existing.has(name)) continue;
+    try {
+      await db.prepare(`ALTER TABLE people ADD COLUMN ${name} ${type}`).run();
+    } catch (error) {
+      // Instance lain mungkin baru menambah lajur yang sama.
+      if (!/duplicate column/i.test(error.message)) throw error;
+    }
+  }
 }

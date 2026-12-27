@@ -274,7 +274,7 @@ function openForm(p) {
   const first = !app.data.people.length;
   app.form = p
     ? { ...p, kind: p.spouse ? 'pasangan' : p.parent ? 'anak' : 'akar', who: p.spouse ?? p.parent ?? '' }
-    : { id: null, name: '', born: '', photo: null, kind: first ? 'akar' : 'anak', who: '' };
+    : { id: null, name: '', born: '', phone: '', address: '', note: '', photo: null, kind: first ? 'akar' : 'anak', who: '' };
   drawForm();
 }
 
@@ -300,8 +300,11 @@ function drawForm() {
 <label class="portrait">${avatar(f.preview ?? (f.photo && photoUrl(f.photo)), f.name)}
 <span>${f.preview || f.photo ? 'Tukar gambar' : 'Pilih gambar'}<br><span class="soft">Dari galeri atau kamera phone</span></span>
 <input id="portrait-file" type="file" accept="image/*"></label>
-<label for="name">Nama<input id="name" required maxlength="60" autocomplete="off" value="${esc(f.name)}"></label>
+<label for="name">Nama<input id="name" required maxlength="60" autocomplete="off" autocapitalize="characters" value="${esc(f.name)}"></label>
 ${details}
+<label for="phone">No telefon (tak wajib)<input id="phone" type="tel" maxlength="40" autocomplete="off" value="${esc(f.phone)}"></label>
+<label for="address">Alamat (tak wajib)<textarea id="address" rows="2" maxlength="300" autocomplete="off">${esc(f.address)}</textarea></label>
+<label for="note">Nota (tak wajib)<textarea id="note" rows="3" maxlength="1000">${esc(f.note)}</textarea></label>
 <div class="actions"><button type="button" class="btn light" data-do="close">Batal</button><button class="btn" id="save">Simpan</button></div>
 ${f.id ? '<button type="button" class="quiet" data-do="share-person">Hantar link halaman ini</button>' : ''}
 ${f.id && f.canDelete && !linked ? '<button type="button" class="quiet" data-do="delete-person">Buang ahli ini</button>' : ''}</form>`);
@@ -315,11 +318,14 @@ async function savePerson() {
     const { id } = await api(f.id ? 'PUT' : 'POST', f.id ? `people/${f.id}` : 'people', {
       name: f.name,
       born: f.born || null,
+      phone: f.phone,
+      address: f.address,
+      note: f.note,
       parent: f.kind === 'anak' ? f.who : null,
       spouse: f.kind === 'pasangan' ? f.who : null,
       version: f.version,
     });
-    let message = `${f.name.trim()} disimpan`;
+    let message = `${f.name.trim().toUpperCase()} disimpan`;
     if (f.blob) {
       try {
         await api('PUT', `people/${id}/photo`, f.blob);
@@ -488,7 +494,7 @@ document.addEventListener('input', ({ target }) => {
   if (target.id === 'search') {
     app.query = target.value;
     $('#results').innerHTML = matches();
-  } else if (app.form && ['name', 'kind', 'who', 'born'].includes(target.id)) {
+  } else if (app.form && ['name', 'kind', 'who', 'born', 'phone', 'address', 'note'].includes(target.id)) {
     app.form[target.id] = target.value;
     if (target.id === 'kind') {
       const root = target.value === 'akar';

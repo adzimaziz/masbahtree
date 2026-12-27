@@ -3,7 +3,7 @@
  *
  * - add: tambah ahli, dan buang ahli yang dia sendiri tambah
  * - edit: ubah hubungan dan tahun lahir
- * - rename: ubah nama
+ * - rename: ubah nama, no telefon, alamat dan nota
  * - portrait: tukar gambar ahli
  * - album: tambah gambar album, dan buang gambar yang dia sendiri muat naik
  * - deleteAny: buang mana-mana ahli atau gambar

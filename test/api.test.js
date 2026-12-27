@@ -79,7 +79,7 @@ test('members add, edit and place relatives', async () => {
   const anak = await add(call, { name: 'Anak', parent: nenek });
   const { people } = (await call('GET', 'state')).data;
   const by = (id) => people.find((p) => p.id === id);
-  assert.equal(by(atuk).name, 'Atuk Ali');
+  assert.equal(by(atuk).name, 'ATUK ALI');
   assert.equal(by(second).spouse, atuk);
   assert.equal('owner' in by(atuk), false);
 
@@ -138,7 +138,7 @@ test('the third level only updates names and photos', async () => {
   const { role, people } = (await ahli('GET', 'state')).data;
   const saved = people.find((p) => p.id === ayah);
   assert.equal(role, 'ahli');
-  assert.deepEqual([saved.name, saved.parent, saved.born], ['Ayah Ali', atuk, 1970]);
+  assert.deepEqual([saved.name, saved.parent, saved.born], ['AYAH ALI', atuk, 1970]);
   assert.ok(people.every((p) => !p.canDelete));
 });
 
@@ -148,6 +148,26 @@ test('signing in again with a lower PIN drops the higher rights', async () => {
   assert.equal((await call('POST', 'login', { pin: AHLI })).status, 200);
   assert.equal((await call('GET', 'state')).data.people[0].canDelete, false);
   assert.equal((await call('DELETE', `people/${id}`)).status, 403);
+});
+
+test('phone, address and note are optional, open to every level, and never wiped by older clients', async () => {
+  const anak = await member();
+  const ahli = await member(AHLI);
+  const id = await add(anak, { name: 'Ayah' });
+  const person = async () => (await ahli('GET', 'state')).data.people[0];
+  assert.deepEqual([(await person()).phone, (await person()).address, (await person()).note], ['', '', '']);
+
+  const details = { phone: '+60 12-000 0000', address: 'No 1\nJalan Contoh', note: 'Suka durian' };
+  assert.equal((await ahli('PUT', `people/${id}`, { name: 'ayah', ...details, version: 1 })).status, 200);
+  assert.equal((await anak('PUT', `people/${id}`, { name: 'ayah', version: 2 })).status, 200);
+  const { phone, address, note } = await person();
+  assert.deepEqual({ phone, address, note }, details);
+  assert.equal((await ahli('PUT', `people/${id}`, { name: 'ayah', phone: '', version: 3 })).status, 200);
+  assert.equal((await person()).phone, '');
+
+  for (const bad of [{ phone: 'telefon' }, { address: 'a'.repeat(301) }, { note: 'a'.repeat(1001) }]) {
+    assert.equal((await ahli('PUT', `people/${id}`, { name: 'ayah', ...bad, version: 4 })).status, 400);
+  }
 });
 
 test('changing one PIN ends only that level\'s sessions', async () => {

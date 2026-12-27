@@ -27,7 +27,7 @@ Untuk tukar PIN, ubah secret yang sama. Semua yang masuk dengan PIN lama perlu m
 | | Admin | Anak-anak | Ahli |
 | --- | --- | --- | --- |
 | Tengok pokok, ahli dan album | Ya | Ya | Ya |
-| Ubah nama dan gambar ahli | Ya | Ya | Ya |
+| Ubah nama, gambar, no telefon, alamat dan nota | Ya | Ya | Ya |
 | Tambah gambar album | Ya | Ya | Ya |
 | Tambah ahli, ubah hubungan dan tahun lahir | Ya | Ya | Tidak |
 | Buang ahli atau gambar | Semua | Yang ditambah dari phone sendiri | Gambar album sendiri sahaja |

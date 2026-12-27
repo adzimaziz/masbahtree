@@ -1,6 +1,6 @@
 import { clearCookie, login, readSession } from './auth.js';
 import { prepare } from './db.js';
-import { checkPerson } from './people.js';
+import { checkPerson, upperName } from './people.js';
 import { pinsReady } from './roles.js';
 
 const MAX_PHOTO = 1_000_000;
@@ -103,7 +103,7 @@ async function state(env, me) {
   return json({
     role: me.role,
     can: me.can,
-    people: people.map((p) => view(p, me, 'add')),
+    people: people.map((p) => ({ ...view(p, me, 'add'), name: upperName(p.name) })),
     album: album.results.map((p) => view(p, me, 'album')),
   });
 }
@@ -115,9 +115,21 @@ async function addPerson(request, env, me) {
   if (error) return fail(error, 400);
   const id = crypto.randomUUID();
   await env.DB.prepare(
-    'INSERT INTO people (id, name, born, parent, spouse, owner, created) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    `INSERT INTO people (id, name, born, parent, spouse, phone, address, note, owner, created)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   )
-    .bind(id, value.name, value.born, value.parent, value.spouse, me.id, Date.now())
+    .bind(
+      id,
+      value.name,
+      value.born,
+      value.parent,
+      value.spouse,
+      value.phone,
+      value.address,
+      value.note,
+      me.id,
+      Date.now(),
+    )
     .run();
   return json({ id }, 201);
 }
@@ -127,15 +139,29 @@ async function editPerson(request, env, me, id) {
   const people = await allPeople(env);
   const current = people.find((p) => p.id === id);
   if (!current) return fail('Ahli ini sudah dibuang.', 404);
-  // Tanpa kebenaran `edit`, hanya nama diambil; yang lain kekal seperti asal.
-  const wanted = me.can.includes('edit') ? input : { ...current, name: input?.name };
+  // Medan yang tidak dihantar (contohnya oleh apps versi lama di phone) kekal seperti asal.
+  const { phone = current.phone, address = current.address, note = current.note } = input ?? {};
+  const details = { name: input?.name, phone, address, note };
+  // Tanpa kebenaran `edit`, hubungan dan tahun lahir juga kekal seperti asal.
+  const wanted = me.can.includes('edit') ? { ...input, ...details } : { ...current, ...details };
   const { value, error } = checkPerson(wanted, people, id);
   if (error) return fail(error, 400);
   const saved = await env.DB.prepare(
-    `UPDATE people SET name = ?, born = ?, parent = ?, spouse = ?, version = version + 1
+    `UPDATE people SET name = ?, born = ?, parent = ?, spouse = ?, phone = ?, address = ?, note = ?,
+       version = version + 1
      WHERE id = ? AND version = ?`,
   )
-    .bind(value.name, value.born, value.parent, value.spouse, id, Number(input?.version) || 0)
+    .bind(
+      value.name,
+      value.born,
+      value.parent,
+      value.spouse,
+      value.phone,
+      value.address,
+      value.note,
+      id,
+      Number(input?.version) || 0,
+    )
     .run();
   if (!saved.meta.changes) return fail('Orang lain baru ubah maklumat ini. Buka semula dan cuba lagi.', 409);
   return json({ id });
