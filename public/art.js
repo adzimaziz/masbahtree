@@ -44,11 +44,13 @@ const fruit = (person, i) => {
 /** Pokok hiasan; ahli yang ada gambar didahulukan. */
 export const hero = (people = []) => {
   const shown = [...people].sort((a, b) => !!b.photo - !!a.photo).slice(0, SPOTS.length);
-  return `<div class="frame"><div><h1>Keluarga Masbah</h1>
+  return `<div class="card hero"><h1>Keluarga Masbah</h1>
 <svg viewBox="0 0 360 260" aria-hidden="true">
-<path d="M0 226Q90 190 180 216T360 206V260H0z" fill="var(--leaf2)" opacity=".5"/><path d="M0 242Q120 212 360 236V260H0z" fill="var(--leaf)"/>
-<path d="M158 244q14-40 8-84l-52-40 6-8 50 28 6-50h10l4 54 50-32 6 8-52 44q-6 44 14 80z" fill="#6b4630"/><path d="M182 90h4l4 54 50-32 6 8-52 44q-6 44 14 80h-22q-8-70-4-154z" fill="#4d3021"/>
-<g fill="var(--leaf)"><circle cx="70" cy="140" r="50"/><circle cx="115" cy="86" r="56"/><circle cx="182" cy="62" r="60"/><circle cx="250" cy="88" r="56"/><circle cx="294" cy="142" r="48"/><circle cx="180" cy="122" r="54"/></g>
-<g fill="var(--leaf2)"><circle cx="62" cy="128" r="38"/><circle cx="106" cy="74" r="43"/><circle cx="172" cy="48" r="46"/><circle cx="240" cy="75" r="42"/><circle cx="288" cy="130" r="34"/><circle cx="172" cy="112" r="38"/></g>
-${shown.map(fruit).join('')}</svg></div></div>`;
+<defs><radialGradient id="daun" cx=".35" cy=".25" r=".8"><stop stop-color="#eafaff"/><stop offset=".35" stop-color="#7fd0e6"/><stop offset="1" stop-color="#1b7aa6"/></radialGradient>
+<linearGradient id="batang" x2="1"><stop stop-color="#8d5f43"/><stop offset="1" stop-color="#4d3021"/></linearGradient>
+<linearGradient id="ombak" x2="0" y2="1"><stop stop-color="#bfeaf7"/><stop offset="1" stop-color="#1f82a8"/></linearGradient></defs>
+<path d="M0 226Q90 190 180 216T360 206V260H0z" fill="url(#ombak)" opacity=".55"/><path d="M0 242Q120 212 360 236V260H0z" fill="url(#ombak)" opacity=".9"/>
+<path d="M158 244q14-40 8-84l-52-40 6-8 50 28 6-50h10l4 54 50-32 6 8-52 44q-6 44 14 80z" fill="url(#batang)"/>
+<g fill="url(#daun)" stroke="#fff" stroke-opacity=".7" stroke-width="1.5" opacity=".72"><circle cx="70" cy="140" r="46"/><circle cx="294" cy="142" r="45"/><circle cx="115" cy="88" r="52"/><circle cx="250" cy="88" r="53"/><circle cx="182" cy="126" r="50"/><circle cx="182" cy="60" r="56"/></g>
+${shown.map(fruit).join('')}</svg></div>`;
 };

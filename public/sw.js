@@ -1,11 +1,13 @@
 // Simpan rangka apps sahaja. Nama dan gambar keluarga tidak pernah masuk ke cache ini.
-const CACHE = 'rangka-v9';
+const CACHE = 'rangka-v10';
 const SHELL = [
   '/',
   '/style.css',
   '/app.js',
   '/art.js',
   '/photo.js',
+  '/glass.js',
+  '/laut.webp',
   '/tree.js',
   '/manifest.webmanifest',
   '/icons/icon-192.png',
