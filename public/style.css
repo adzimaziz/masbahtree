@@ -733,12 +733,21 @@ dialog::backdrop {
     }
   }
 
-  /* Pokok tumbuh dari atas: garisan turun dahulu, kemudian setiap generasi muncul. */
-  .masuk .canvas svg {
-    animation: turun 0.75s 0.2s cubic-bezier(0.4, 0, 0.3, 1) backwards;
+  /* Pokok tumbuh dari atas: pasangan muncul, garisan turun, kemudian generasi seterusnya. */
+  .tumbuh .node,
+  .tumbuh .ikat {
+    animation: muncul 0.55s calc(0.35s + var(--tahap) * 0.7s) cubic-bezier(0.3, 1.6, 0.5, 1) backwards;
   }
-  .masuk .node {
-    animation: muncul 0.5s calc(0.2s + var(--tahap, 0) * 0.2s) cubic-bezier(0.3, 1.6, 0.5, 1) backwards;
+  .tumbuh .ikat {
+    animation-name: jelas;
+  }
+  .tumbuh .turun {
+    animation: turun 0.45s calc(0.75s + var(--tahap) * 0.7s) ease-in-out backwards;
+  }
+  @keyframes jelas {
+    from {
+      opacity: 0;
+    }
   }
   .masuk .avatar,
   .masuk .album button {

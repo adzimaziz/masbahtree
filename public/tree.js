@@ -2,7 +2,7 @@ export const COLUMN = 120;
 export const ROW = 170;
 export const AVATAR = 64;
 const PAD = 16;
-const CENTRE = PAD + AVATAR / 2;
+export const CENTRE = PAD + AVATAR / 2;
 const BAR = 156;
 // Garisan anak setiap perkahwinan berada pada tahap sendiri di antara dua ketinggian ini.
 const BAR_TOP = 144;

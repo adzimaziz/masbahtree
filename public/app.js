@@ -1,7 +1,7 @@
 import { esc, hero, icon, initials, photoUrl } from './art.js';
 import { glaze } from './glass.js';
 import { cropper, shrink } from './photo.js';
-import { family, layout, parentsOf, ROW } from './tree.js';
+import { CENTRE, family, layout, parentsOf, ROW } from './tree.js';
 
 const PIN_LENGTH = 6;
 const EMPTY = { role: null, can: [], people: [], album: [] };
@@ -16,7 +16,8 @@ const app = {
   open: false,
   tab: 'utama',
   data: EMPTY,
-  zoom: 0.8,
+  // null bermaksud muat skrin.
+  zoom: null,
   query: '',
   pin: '',
   message: '',
@@ -144,14 +145,26 @@ const matches = () => {
   return found.map(row).join('') || '<p>Tiada nama yang sepadan.</p>';
 };
 
-/** Setiap perkahwinan mempunyai warna garisan sendiri, dan garisan putus-putus jika bercerai. */
+/**
+ * Setiap perkahwinan mempunyai warna garisan sendiri, dan garisan putus-putus jika bercerai.
+ * Garisan dikumpulkan mengikut generasi supaya pokok boleh tumbuh dari atas ke bawah.
+ */
 function drawLines(lines) {
-  const tones = new Map();
+  const groups = new Map();
   for (const [a, b, c, d, tone, ended] of lines) {
-    const name = `tone-${tone % 5}${ended ? ' ended' : ''}`;
-    tones.set(name, `${tones.get(name) ?? ''}M${a} ${b}L${c} ${d}`);
+    const level = Math.floor(Math.min(b, d) / ROW);
+    const couple = Math.max(b, d) <= level * ROW + CENTRE;
+    const key = `${couple ? 'ikat' : 'turun'} tone-${tone % 5}${ended ? ' ended' : ''}" style="--tahap:${level}`;
+    groups.set(key, `${groups.get(key) ?? ''}M${a} ${b}L${c} ${d}`);
   }
-  return [...tones].map(([name, d]) => `<path class="${name}" d="${d}"/>`).join('');
+  return [...groups].map(([key, d]) => `<path class="${key}" d="${d}"/>`).join('');
+}
+
+/** Zum yang memuatkan seluruh pokok dalam kad, ikut lebar dan tinggi skrin. */
+function fitZoom(width, height) {
+  const roomX = Math.min(innerWidth, 480) - 32;
+  const roomY = Math.min(innerHeight * 0.62, 560);
+  return Math.min(1.2, roomX / width, roomY / height);
 }
 
 /** Kecilkan huruf jika satu perkataan terlalu panjang untuk sebaris. */
@@ -204,12 +217,13 @@ const screens = {
     const { people } = app.data;
     if (!people.length) return screens.utama();
     const { width, height, nodes, lines } = layout(people);
+    const zoom = app.zoom ?? fitZoom(width, height);
     return `<h2>Pokok keluarga</h2><p class="soft">Leret untuk bergerak. Tekan gambar untuk tengok${can('rename') ? ' atau ubah' : ' maklumat'}.</p>
-<div class="zoom"><button class="btn light" data-zoom="-0.15" aria-label="Kecilkan">−</button>
-<button class="btn light" data-zoom="0.15" aria-label="Besarkan">+</button>
+<div class="zoom"><button class="btn light" data-zoom="0.8" aria-label="Kecilkan">−</button>
+<button class="btn light" data-zoom="1.25" aria-label="Besarkan">+</button>
 <button class="btn light" data-zoom="fit">Muat skrin</button></div>
-<div class="card tree" id="tree" data-width="${width}"><div style="width:${width * app.zoom}px;height:${height * app.zoom}px">
-<div class="canvas" style="width:${width}px;height:${height}px;transform:scale(${app.zoom})">
+<div class="card tree" id="tree" data-zoomed="${zoom}"><div style="width:${width * zoom}px;height:${height * zoom}px">
+<div class="canvas" style="width:${width}px;height:${height}px;transform:scale(${zoom})">
 <svg width="${width}" height="${height}" aria-hidden="true">${drawLines(lines)}</svg>
 ${nodes.map((n) => `<button class="node" data-person="${esc(n.person.id)}" style="left:${n.x}px;top:${n.y}px;--tahap:${Math.floor(n.y / ROW)}">${face(n.person)}<span class="badges">${badges(n.person)}</span><span class="label"${labelSize(n.person.name)}>${esc(n.person.name)}</span></button>`).join('')}
 </div></div></div>`;
@@ -262,7 +276,18 @@ function animateScreen() {
     clearTimeout(settled);
     settled = setTimeout(() => view.classList.remove('masuk'), 1700);
     shown = order;
+    if (app.tab === 'pokok') growTree();
   }
+}
+
+let grown;
+
+/** Pokok tumbuh dari pasangan paling atas, satu generasi demi satu. */
+function growTree() {
+  view.classList.add('tumbuh');
+  clearTimeout(grown);
+  const levels = Math.max(0, ...layout(app.data.people).nodes.map((n) => Math.floor(n.y / ROW)));
+  grown = setTimeout(() => view.classList.remove('tumbuh'), 1600 + levels * 700);
 }
 
 function render() {
@@ -708,9 +733,9 @@ ${item.canDelete ? `<button class="quiet" data-do="delete-photo" data-id="${esc(
 }
 
 function setZoom(value) {
-  const tree = $('#tree');
-  const zoom = value === 'fit' ? (tree.clientWidth - 4) / Number(tree.dataset.width) : app.zoom + Number(value);
-  app.zoom = Math.min(1.6, Math.max(0.2, zoom));
+  const now = Number($('#tree').dataset.zoomed);
+  app.zoom = value === 'fit' ? null : Math.min(1.6, Math.max(0.05, now * Number(value)));
+  view.classList.remove('masuk', 'tumbuh');
   render();
 }
 
@@ -720,6 +745,10 @@ document.addEventListener('click', (event) => {
   const { key, tab, zoom, person: personId, photo: photoId } = button.dataset;
   if (key) pressKey(key);
   else if (tab) {
+    if (tab === 'pokok') {
+      app.zoom = null;
+      growTree();
+    }
     app.tab = tab;
     render();
     scrollTo(0, 0);
