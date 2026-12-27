@@ -9,7 +9,7 @@ Apps pokok keluarga untuk phone (PWA). Sesiapa yang ada link dan PIN boleh masuk
 Semua langkah boleh dibuat dalam browser phone, di [dashboard Cloudflare](https://dash.cloudflare.com/).
 
 1. Buka **Workers & Pages**, tekan **Create application**, pilih **GitHub**, kemudian pilih repo `masbahtree`.
-2. Biarkan tetapan asal (deploy command `npx wrangler deploy`), pastikan branch `main`, dan tekan **Save and Deploy**. Pangkalan data D1 dicipta sendiri semasa deploy.
+2. Biarkan tetapan asal (deploy command `npx wrangler deploy`) dan tekan **Save and Deploy**. Pangkalan data D1 dicipta sendiri semasa deploy. Kemudian buka **Settings**, **Build**, dan pastikan **Production branch** ialah `main`, supaya setiap perubahan dalam `main` naik ke apps.
 3. Buka apps itu di Cloudflare, masuk ke **Settings**, **Variables and Secrets**, dan tambah tiga secret. Setiap satu tepat 6 digit, dan mesti berlainan:
    - `ADMIN_PIN`: untuk anda sahaja.
    - `ANAK_PIN`: untuk anak-anak yang menyusun pokok keluarga.
