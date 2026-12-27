@@ -1,0 +1,490 @@
+import { esc, hero, icon, initials, photoUrl } from './art.js';
+import { shrink } from './photo.js';
+import { layout } from './tree.js';
+
+const PIN_LENGTH = 6;
+const $ = (selector) => document.querySelector(selector);
+const view = $('#view');
+const nav = $('#nav');
+const sheet = $('#sheet');
+
+const app = {
+  open: false,
+  tab: 'utama',
+  data: { admin: false, people: [], album: [] },
+  zoom: 0.8,
+  query: '',
+  pin: '',
+  message: '',
+  busy: false,
+  form: null,
+  installPrompt: null,
+};
+
+/* ---------- Server ---------- */
+
+class ApiError extends Error {
+  constructor(message, status) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function api(method, path, body) {
+  const isBlob = body instanceof Blob;
+  let response;
+  try {
+    response = await fetch(`/api/${path}`, {
+      method,
+      headers: body && !isBlob ? { 'Content-Type': 'application/json' } : undefined,
+      body: body && !isBlob ? JSON.stringify(body) : body,
+    });
+  } catch {
+    throw new ApiError('Tiada sambungan internet. Cuba lagi.', 0);
+  }
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new ApiError(data.error ?? 'Ada masalah. Cuba lagi.', response.status);
+  return data;
+}
+
+async function refresh() {
+  try {
+    app.data = await api('GET', 'state');
+    app.open = true;
+    app.message = '';
+  } catch (error) {
+    if (error.status === 401) lock();
+    else if (app.open) toast(error.message);
+    else app.message = error.message;
+  }
+  render();
+}
+
+function lock() {
+  if (app.open) app.message = 'Masukkan PIN semula.';
+  app.open = false;
+  app.pin = '';
+  app.data = { admin: false, people: [], album: [] };
+  closeSheet();
+}
+
+/** Tunjuk ralat; jika sesi tamat, kembali ke skrin PIN. */
+function report(error) {
+  if (error.status === 401) {
+    lock();
+    render();
+  } else {
+    if (!(error instanceof ApiError)) console.error(error);
+    toast(error instanceof ApiError ? error.message : 'Ada masalah. Cuba lagi.');
+  }
+}
+
+/* ---------- Paparan ---------- */
+
+const person = (id) => app.data.people.find((p) => p.id === id);
+const avatar = (src, name) =>
+  src
+    ? `<img class="avatar" src="${esc(src)}" alt="">`
+    : `<span class="avatar" aria-hidden="true">${esc(initials(name) || '?')}</span>`;
+const face = (p) => avatar(p.photo && photoUrl(p.photo), p.name);
+
+function relation(p) {
+  if (person(p.spouse)) return `Pasangan ${person(p.spouse).name}`;
+  if (person(p.parent)) return `Anak ${person(p.parent).name}`;
+  return 'Generasi pertama';
+}
+
+const row = (p) => `<button class="row" data-person="${esc(p.id)}">${face(p)}<span><b>${esc(p.name)}</b><br>
+<span class="soft">${esc(relation(p))}${p.born ? `, lahir ${esc(p.born)}` : ''}</span></span></button>`;
+
+const matches = () => {
+  const found = app.data.people.filter((p) => p.name.toLowerCase().includes(app.query.toLowerCase()));
+  return found.map(row).join('') || '<p>Tiada nama yang sepadan.</p>';
+};
+
+const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+
+function installCard() {
+  if (standalone()) return '';
+  if (app.installPrompt) {
+    return `<div class="card"><h3>Letak di skrin phone</h3>
+<button class="btn wide" data-do="install" style="margin-top:12px">Pasang apps</button></div>`;
+  }
+  if (/iPhone|iPad/.test(navigator.userAgent)) {
+    return `<div class="card"><h3>Letak di skrin phone</h3>
+<p class="soft" style="margin-top:6px">Dalam Safari, tekan butang Share, kemudian “Add to Home Screen”.</p></div>`;
+  }
+  return '';
+}
+
+const screens = {
+  utama() {
+    const { people } = app.data;
+    const withPhoto = people.filter((p) => p.photo).length;
+    const newest = [...people].sort((a, b) => b.created - a.created).slice(0, 3);
+    const share = `<div class="card"><div class="row"><span class="accent">${icon('ahli')}</span>
+<p>Sesiapa yang ada link dan PIN boleh masuk, letak nama dan gambar sendiri.</p></div>
+<button class="btn light wide" data-do="share" style="margin-top:12px">Kongsi link</button></div>`;
+    if (!people.length) {
+      return `${hero()}<div class="card"><h3>Mula dari generasi pertama</h3>
+<p class="soft" style="margin:6px 0 14px">Tambah datuk atau nenek dahulu, kemudian sambung anak-anak mereka.</p>
+<button class="btn wide" data-do="add">Tambah ahli pertama</button></div>${share}${installCard()}`;
+    }
+    return `${hero(people)}
+<div class="card"><h3>Baru masuk</h3><div class="list" style="margin-top:8px">${newest.map(row).join('')}</div></div>
+<div class="card"><div class="row" style="justify-content:space-between"><b class="accent">Gambar ahli</b>
+<span class="soft">${withPhoto} daripada ${people.length} ada gambar</span></div>
+<div class="segments" aria-hidden="true">${Array.from({ length: 10 }, (_, i) => `<i class="${i < Math.floor((withPhoto / people.length) * 10) ? 'on' : ''}"></i>`).join('')}</div>
+<button class="btn wide" data-tab="pokok">Tengok pokok keluarga</button></div>${share}${installCard()}`;
+  },
+
+  pokok() {
+    const { people } = app.data;
+    if (!people.length) return screens.utama();
+    const { width, height, nodes, lines } = layout(people);
+    return `<h2>Pokok keluarga</h2><p class="soft">Leret untuk bergerak. Tekan gambar untuk tengok atau ubah.</p>
+<div class="zoom"><button class="btn light" data-zoom="-0.15" aria-label="Kecilkan">−</button>
+<button class="btn light" data-zoom="0.15" aria-label="Besarkan">+</button>
+<button class="btn light" data-zoom="fit">Muat skrin</button></div>
+<div class="card tree" id="tree" data-width="${width}"><div style="width:${width * app.zoom}px;height:${height * app.zoom}px">
+<div class="canvas" style="width:${width}px;height:${height}px;transform:scale(${app.zoom})">
+<svg width="${width}" height="${height}" aria-hidden="true"><path d="${lines.map(([a, b, c, d]) => `M${a} ${b}L${c} ${d}`).join('')}"/></svg>
+${nodes.map((n) => `<button class="node" data-person="${esc(n.person.id)}" style="left:${n.x}px;top:${n.y}px">${face(n.person)}<span class="label">${esc(n.person.name)}</span></button>`).join('')}
+</div></div></div>`;
+  },
+
+  album() {
+    const { album } = app.data;
+    const photos = album.length
+      ? `<div class="album">${album.map((a, i) => `<button data-photo="${esc(a.id)}"><img src="${esc(photoUrl(a.id))}" alt="Gambar keluarga ${i + 1}" loading="lazy"></button>`).join('')}</div>`
+      : `<div class="card"><h3>Belum ada gambar kenduri atau raya</h3>
+<p class="soft" style="margin-top:6px">Semua ahli boleh tambah gambar ramai-ramai di sini.</p></div>`;
+    return `<h2 style="margin-bottom:14px">Album</h2>${photos}
+<label class="btn">${app.busy ? 'Sedang muat naik' : 'Tambah gambar'}<input id="album-file" type="file" accept="image/*" multiple ${app.busy ? 'disabled' : ''}></label>`;
+  },
+
+  ahli() {
+    return `<h2>Ahli keluarga</h2>
+<label for="search" style="margin-bottom:14px">Cari nama<input id="search" type="search" value="${esc(app.query)}"></label>
+<div class="card list" id="results">${matches()}</div>
+${app.data.admin ? '<p style="text-align:center">Masuk sebagai admin.</p>' : ''}
+<button class="quiet" data-do="logout">Log keluar</button>`;
+  },
+};
+
+const pinScreen = () => `${hero()}<div class="card pin"><h2>Masukkan PIN</h2>
+<div class="dots" role="img" aria-label="${app.pin.length} daripada ${PIN_LENGTH} digit">${Array.from({ length: PIN_LENGTH }, (_, i) => `<i class="${i < app.pin.length ? 'on' : ''}"></i>`).join('')}</div>
+<p role="alert" class="accent">${esc(app.message)}</p>
+<div class="keys">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 0].map((n) => `<button data-key="${n}">${n}</button>`).join('')}<button data-key="padam">Padam</button></div></div>`;
+
+const TABS = [
+  ['utama', 'Utama'],
+  ['pokok', 'Pokok'],
+  ['tambah', 'Tambah'],
+  ['album', 'Album'],
+  ['ahli', 'Ahli'],
+];
+
+function render() {
+  const old = $('#tree');
+  const scroll = old && [old.scrollLeft, old.scrollTop];
+  nav.hidden = !app.open;
+  view.innerHTML = app.open ? screens[app.tab]() : pinScreen();
+  nav.innerHTML = TABS.map(([id, label]) =>
+    id === 'tambah'
+      ? `<button class="add" data-do="add"><b>${icon(id)}</b>${label}</button>`
+      : `<button data-tab="${id}" ${app.tab === id ? 'aria-current="page"' : ''}>${icon(id)}${label}</button>`,
+  ).join('');
+  if (scroll && $('#tree')) [$('#tree').scrollLeft, $('#tree').scrollTop] = scroll;
+}
+
+let toastTimer;
+function toast(message) {
+  const box = $('#toast');
+  // Dialog berada di lapisan paling atas, jadi mesej mesti duduk di dalamnya.
+  (sheet.open ? sheet : document.body).append(box);
+  box.textContent = message;
+  box.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (box.hidden = true), 5000);
+}
+
+/* ---------- Borang ahli ---------- */
+
+function below(id) {
+  const found = new Set([id]);
+  let size;
+  do {
+    size = found.size;
+    for (const p of app.data.people) if (found.has(p.parent) || found.has(p.spouse)) found.add(p.id);
+  } while (found.size > size);
+  return found;
+}
+
+function openSheet(html) {
+  document.body.append($('#toast'));
+  sheet.innerHTML = html;
+  if (!sheet.open) sheet.showModal();
+}
+
+function closeSheet() {
+  if (sheet.open) sheet.close();
+}
+
+function openForm(p) {
+  const first = !app.data.people.length;
+  app.form = p
+    ? { ...p, kind: p.spouse ? 'pasangan' : p.parent ? 'anak' : 'akar', who: p.spouse ?? p.parent ?? '' }
+    : { id: null, name: '', born: '', photo: null, kind: first ? 'akar' : 'anak', who: '' };
+  drawForm();
+}
+
+function drawForm() {
+  const f = app.form;
+  const hidden = f.id ? below(f.id) : new Set();
+  const choices = app.data.people.filter((p) => !hidden.has(p.id));
+  const linked = hidden.size > 1;
+  const kinds = [
+    ['anak', 'Anak kepada'],
+    ['pasangan', 'Pasangan kepada'],
+    ['akar', 'Generasi pertama atau belum pasti'],
+  ];
+  const option = (value, label, selected) =>
+    `<option value="${esc(value)}" ${selected ? 'selected' : ''}>${esc(label)}</option>`;
+  openSheet(`<form id="person-form"><h2 id="sheet-title">${f.id ? 'Maklumat ahli' : 'Tambah ahli'}</h2>
+<label class="portrait">${avatar(f.preview ?? (f.photo && photoUrl(f.photo)), f.name)}
+<span>${f.preview || f.photo ? 'Tukar gambar' : 'Pilih gambar'}<br><span class="soft">Dari galeri atau kamera phone</span></span>
+<input id="portrait-file" type="file" accept="image/*"></label>
+<label for="name">Nama<input id="name" required maxlength="60" autocomplete="off" value="${esc(f.name)}"></label>
+<label for="kind">Hubungan<select id="kind">${kinds.map(([v, t]) => option(v, t, f.kind === v)).join('')}</select></label>
+<label for="who" ${f.kind === 'akar' ? 'hidden' : ''}>Siapa<select id="who" ${f.kind === 'akar' ? '' : 'required'}>${option('', 'Pilih nama', !f.who)}${choices.map((p) => option(p.id, p.name, f.who === p.id)).join('')}</select></label>
+<label for="born">Tahun lahir (tak wajib)<input id="born" type="number" inputmode="numeric" min="1800" max="${new Date().getFullYear()}" value="${esc(f.born)}"></label>
+<div class="actions"><button type="button" class="btn light" data-do="close">Batal</button><button class="btn" id="save">Simpan</button></div>
+${f.id && f.canDelete && !linked ? '<button type="button" class="quiet" data-do="delete-person">Buang ahli ini</button>' : ''}</form>`);
+}
+
+async function savePerson() {
+  const f = app.form;
+  const save = $('#save');
+  save.disabled = true;
+  try {
+    const { id } = await api(f.id ? 'PUT' : 'POST', f.id ? `people/${f.id}` : 'people', {
+      name: f.name,
+      born: f.born || null,
+      parent: f.kind === 'anak' ? f.who : null,
+      spouse: f.kind === 'pasangan' ? f.who : null,
+      version: f.version,
+    });
+    let message = `${f.name.trim()} disimpan`;
+    if (f.blob) {
+      try {
+        await api('PUT', `people/${id}/photo`, f.blob);
+      } catch (error) {
+        if (error.status === 401) throw error;
+        message = 'Nama disimpan, tapi gambar gagal dimuat naik. Buka semula dan cuba lagi.';
+      }
+    }
+    closeSheet();
+    if (!f.id) app.tab = 'pokok';
+    await refresh();
+    if (!f.id) $(`#tree [data-person="${id}"]`)?.scrollIntoView({ block: 'center', inline: 'center' });
+    toast(message);
+  } catch (error) {
+    save.disabled = false;
+    report(error);
+  }
+}
+
+async function uploadAlbum(files) {
+  app.busy = true;
+  render();
+  let done = 0;
+  let problem = null;
+  for (const file of files) {
+    try {
+      const blob = await shrink(file, { size: 1400 }).catch(() => {
+        throw new ApiError('Ada gambar yang tak boleh dibuka. Cuba JPG atau PNG.', 400);
+      });
+      await api('POST', 'album', blob);
+      done++;
+    } catch (error) {
+      problem = error;
+      if (error.status !== 400) break;
+    }
+  }
+  app.busy = false;
+  await refresh();
+  if (problem) report(problem);
+  else toast(`${done} gambar ditambah`);
+}
+
+/* ---------- Tindakan ---------- */
+
+async function pressKey(key) {
+  if (app.busy) return;
+  app.message = '';
+  app.pin = key === 'padam' ? app.pin.slice(0, -1) : (app.pin + key).slice(0, PIN_LENGTH);
+  render();
+  $(`[data-key="${key}"]`)?.focus({ preventScroll: true });
+  if (app.pin.length < PIN_LENGTH) return;
+  app.busy = true;
+  try {
+    await api('POST', 'login', { pin: app.pin });
+    app.tab = 'utama';
+    await refresh();
+    scrollTo(0, 0);
+  } catch (error) {
+    app.message = error.message;
+  }
+  app.busy = false;
+  app.pin = '';
+  render();
+}
+
+/** Tekan sekali lagi untuk sahkan, kerana data yang dibuang tidak boleh dikembalikan. */
+async function confirmDelete(button, path, message) {
+  if (!button.dataset.sure) {
+    button.dataset.sure = '1';
+    button.classList.add('accent');
+    button.textContent = 'Tekan sekali lagi untuk buang terus';
+    return;
+  }
+  button.disabled = true;
+  try {
+    await api('DELETE', path);
+    closeSheet();
+    await refresh();
+    toast(message);
+  } catch (error) {
+    button.disabled = false;
+    report(error);
+  }
+}
+
+const actions = {
+  add: () => openForm(null),
+  close: closeSheet,
+  'delete-person': (button) => confirmDelete(button, `people/${app.form.id}`, `${app.form.name} dibuang`),
+  'delete-photo': (button) => confirmDelete(button, `album/${button.dataset.id}`, 'Gambar dibuang'),
+  async share() {
+    const url = `${location.origin}/`;
+    try {
+      if (navigator.share) await navigator.share({ title: 'Keluarga Masbah', url });
+      else {
+        await navigator.clipboard.writeText(url);
+        toast('Link disalin');
+      }
+    } catch (error) {
+      if (error.name !== 'AbortError') toast(`Salin link ini: ${url}`);
+    }
+  },
+  async install() {
+    const prompt = app.installPrompt;
+    app.installPrompt = null;
+    await prompt.prompt();
+    render();
+  },
+  async logout() {
+    try {
+      await api('POST', 'logout');
+      lock();
+      app.message = '';
+      render();
+      scrollTo(0, 0);
+    } catch (error) {
+      report(error);
+    }
+  },
+};
+
+function openPhoto(id) {
+  const item = app.data.album.find((a) => a.id === id);
+  if (!item) return;
+  openSheet(`<h2 id="sheet-title">Gambar keluarga</h2><img class="full" src="${esc(photoUrl(id))}" alt="Gambar keluarga">
+<div class="actions"><button class="btn light" data-do="close">Tutup</button></div>
+${item.canDelete ? `<button class="quiet" data-do="delete-photo" data-id="${esc(id)}">Buang gambar ini</button>` : ''}`);
+}
+
+function setZoom(value) {
+  const tree = $('#tree');
+  const zoom = value === 'fit' ? (tree.clientWidth - 4) / Number(tree.dataset.width) : app.zoom + Number(value);
+  app.zoom = Math.min(1.6, Math.max(0.2, zoom));
+  render();
+}
+
+document.addEventListener('click', (event) => {
+  const button = event.target.closest('button');
+  if (!button) return;
+  const { key, tab, zoom, person: personId, photo: photoId } = button.dataset;
+  if (key) pressKey(key);
+  else if (tab) {
+    app.tab = tab;
+    render();
+    scrollTo(0, 0);
+  } else if (zoom) setZoom(zoom);
+  else if (personId) openForm(person(personId));
+  else if (photoId) openPhoto(photoId);
+  else actions[button.dataset.do]?.(button);
+});
+
+document.addEventListener('keydown', (event) => {
+  if (app.open || event.ctrlKey || event.metaKey || event.altKey) return;
+  if (/^\d$/.test(event.key)) pressKey(event.key);
+  else if (event.key === 'Backspace') pressKey('padam');
+});
+
+document.addEventListener('input', ({ target }) => {
+  if (target.id === 'search') {
+    app.query = target.value;
+    $('#results').innerHTML = matches();
+  } else if (app.form && ['name', 'kind', 'who', 'born'].includes(target.id)) {
+    app.form[target.id] = target.value;
+    if (target.id === 'kind') {
+      const root = target.value === 'akar';
+      $('label[for=who]').hidden = root;
+      $('#who').required = !root;
+    }
+  }
+});
+
+document.addEventListener('change', async ({ target }) => {
+  if (target.type !== 'file' || !target.files.length) return;
+  if (target.id === 'album-file') {
+    uploadAlbum([...target.files]);
+    return;
+  }
+  const form = app.form;
+  try {
+    const blob = await shrink(target.files[0], { size: 480, square: true });
+    if (app.form !== form) return;
+    if (form.preview) URL.revokeObjectURL(form.preview);
+    Object.assign(form, { blob, preview: URL.createObjectURL(blob) });
+    drawForm();
+  } catch {
+    toast('Gambar itu tak boleh dibuka. Cuba JPG atau PNG.');
+  }
+});
+
+document.addEventListener('submit', (event) => {
+  event.preventDefault();
+  if (event.target.id === 'person-form') savePerson();
+});
+
+sheet.addEventListener('close', () => {
+  if (app.form?.preview) URL.revokeObjectURL(app.form.preview);
+  app.form = null;
+  document.body.append($('#toast'));
+});
+
+addEventListener('beforeinstallprompt', (event) => {
+  event.preventDefault();
+  app.installPrompt = event;
+  if (app.open && app.tab === 'utama') render();
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && app.open && !sheet.open && !app.busy && app.tab !== 'ahli') refresh();
+});
+
+navigator.serviceWorker?.register('/sw.js').catch(console.error);
+refresh();

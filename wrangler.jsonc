@@ -1,0 +1,10 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "masbahtree",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./public" },
+  // Tiada database_id: Cloudflare cipta pangkalan data semasa deploy pertama.
+  "d1_databases": [{ "binding": "DB", "database_name": "masbahtree" }],
+  "observability": { "enabled": true }
+}
