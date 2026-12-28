@@ -17,6 +17,7 @@ export function rota(order, random = Math.random) {
   let waiting = [];
   let turn = 0;
   return {
+    size: () => shown.length,
     /** Kemas kini senarai tanpa mengganggu yang sedang dipaparkan. Orang baru didahulukan. */
     sync(ids) {
       const known = new Set([...shown, ...waiting]);

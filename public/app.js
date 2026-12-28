@@ -33,6 +33,8 @@ const app = {
   // Lukis semula helaian yang menunjukkan PIN selepas PIN dicipta atau ditukar.
   redraw: null,
   installPrompt: null,
+  // Pokok sedang memenuhi skrin.
+  full: false,
   // Tawaran memasang keluar sekali sahaja setiap kali apps dibuka.
   offered: false,
   // Phone ini didaftarkan untuk notifikasi sekali sahaja bagi setiap sesi.
@@ -112,6 +114,7 @@ async function refresh() {
 }
 
 function lock() {
+  leaveFull();
   app.registered = false;
   if (app.open) app.message = 'Masukkan PIN semula.';
   app.open = false;
@@ -409,16 +412,17 @@ ${notices.length ? noticeCard() : ''}${treeCard()}${myCard()}${notices.length ? 
     const { people } = app.data;
     if (!people.length) return screens.utama();
     const { width, height, nodes, lines } = layout(people);
-    return `<h2>Pokok keluarga</h2><p class="soft">Cubit untuk zum, leret untuk bergerak. Tekan gambar untuk tengok${can('rename') ? ' atau ubah' : ' maklumat'}.</p>
-<div class="zoom"><button class="btn light" data-zoom="0.8" aria-label="Kecilkan">−</button>
+    return `<div class="kepala"><h2>Pokok keluarga</h2><button class="btn light" data-do="full"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>Skrin penuh</button></div><p class="soft">Cubit untuk zum, leret untuk bergerak. Tekan gambar untuk tengok${can('rename') ? ' atau ubah' : ' maklumat'}.</p>
+<div id="pentas"><div class="zoom"><button class="btn light" data-zoom="0.8" aria-label="Kecilkan">−</button>
 <button class="btn light" data-zoom="1.25" aria-label="Besarkan">+</button>
 <button class="btn light" data-zoom="fit">Muat skrin</button>
-${app.data.me ? '<button class="btn light" data-do="find-me">Cari saya</button>' : ''}</div>
+${app.data.me ? '<button class="btn light" data-do="find-me">Cari saya</button>' : ''}
+<button class="btn" data-do="leave-full">Keluar</button></div>
 <div class="card tree" id="tree" data-width="${width}" data-height="${height}"><div>
 <div class="canvas" style="width:${width}px;height:${height}px">
 <svg width="${width}" height="${height}" aria-hidden="true">${drawLines(lines)}</svg>
 ${nodes.map((n) => `<button class="node" data-person="${esc(n.person.id)}" style="left:${n.x}px;top:${n.y}px;--tahap:${Math.floor(n.y / ROW)}">${face(n.person)}<span class="badges">${badges(n.person)}</span><span class="label"${labelSize(n.person.name)}>${esc(n.person.name)}</span></button>`).join('')}
-</div></div></div>`;
+</div></div></div></div>`;
   },
 
   album() {
@@ -1096,6 +1100,8 @@ const actions = {
     scrollTo(0, 0);
     $('#search').focus();
   },
+  full: goFull,
+  'leave-full': leaveFull,
   'find-me': () => zoomTo(app.data.me),
   close: closeSheet,
   'pin-list': openPins,
@@ -1168,12 +1174,15 @@ ${item.canDelete ? `<button class="quiet" data-do="delete-photo" data-id="${esc(
 
 const MAX_ZOOM = 2.5;
 
+/** Jarak dari atas halaman. Animasi masuk menjadikan elemen luar sebagai rujukan `offsetTop` buat sementara. */
+const topOf = (element) => (element ? element.offsetTop + topOf(element.offsetParent) : 0);
+
 /** Kotak pokok boleh membesar sehingga ke atas bar menu, dan zum asal memuatkan seluruh pokok di dalamnya. */
 function sizeTree() {
   const tree = $('#tree');
   if (!tree) return;
-  const room = Math.max(240, nav.offsetTop - 56 - tree.offsetTop);
-  tree.style.maxHeight = `${room}px`;
+  const room = app.full ? tree.clientHeight : Math.max(240, nav.offsetTop - 56 - topOf(tree));
+  tree.style.maxHeight = app.full ? '' : `${room}px`;
   app.fit = Math.min(1.2, tree.clientWidth / tree.dataset.width, room / tree.dataset.height);
   scaleTree(app.zoom ?? app.fit);
 }
@@ -1188,9 +1197,21 @@ function scaleTree(zoom) {
   size.firstElementChild.style.transform = `scale(${zoom})`;
 }
 
-/** Titik pokok yang berada di (x, y) pada skrin. */
+const root = document.documentElement;
+
+/** Pokok dilukis mengiring, untuk phone yang tidak membenarkan apps memusing skrin. */
+const turned = () => app.full && root.classList.contains('pusing') && matchMedia('(orientation: portrait)').matches;
+
+/** Titik dan kotak pada skrin, mengikut arah pokok dilukis. Skrol dan zum dikira dalam arah itu. */
+const pointOf = (x, y) => (turned() ? { x: y, y: root.clientWidth - x } : { x, y });
+function boxOf(element) {
+  const { left, top, right, width, height } = element.getBoundingClientRect();
+  return turned() ? { left: top, top: root.clientWidth - right, width: height, height: width } : { left, top, width, height };
+}
+
+/** Titik pokok yang berada di (x, y). */
 function treePoint(x, y) {
-  const box = $('#tree').firstElementChild.getBoundingClientRect();
+  const box = boxOf($('#tree').firstElementChild);
   const zoom = Number($('#tree').dataset.zoomed);
   return { x: (x - box.left) / zoom, y: (y - box.top) / zoom };
 }
@@ -1201,7 +1222,7 @@ function zoomTree(value, point, x, y) {
   const zoom = Math.min(MAX_ZOOM, Math.max(app.fit, value));
   app.zoom = zoom > app.fit * 1.01 ? zoom : null;
   scaleTree(zoom);
-  const box = tree.firstElementChild.getBoundingClientRect();
+  const box = boxOf(tree.firstElementChild);
   tree.scrollLeft += box.left + point.x * zoom - x;
   tree.scrollTop += box.top + point.y * zoom - y;
 }
@@ -1221,12 +1242,12 @@ function glideTo(to, point, time, done) {
   const run = (glide += 1);
   const from = Number(tree.dataset.zoomed);
   goal = to;
-  const box = tree.firstElementChild.getBoundingClientRect();
+  const box = boxOf(tree.firstElementChild);
   const [startX, startY] = [box.left + point.x * from, box.top + point.y * from];
   const place = (part) => {
     const zoom = from * (to / from) ** part;
     scaleTree(zoom);
-    const [x, y] = middle(tree.getBoundingClientRect());
+    const [x, y] = middle(boxOf(tree));
     const mix = (a, b) => a + (b - a) * part;
     zoomTree(zoom, point, mix(startX, x), mix(startY, y));
   };
@@ -1274,14 +1295,52 @@ function setZoom(value) {
   if (value === 'fit') return glideTo(app.fit, { x: width / 2, y: height / 2 }, GLIDE_MS);
   // Tekanan berturut-turut dikira dari zum yang dituju, bukan dari tengah-tengah gerakan.
   const next = (gliding ? goal : Number(zoomed)) * value;
-  glideTo(Math.min(MAX_ZOOM, Math.max(app.fit, next)), treePoint(...middle(tree.getBoundingClientRect())), STEP_MS);
+  glideTo(Math.min(MAX_ZOOM, Math.max(app.fit, next)), treePoint(...middle(boxOf(tree))), STEP_MS);
 }
+
+/* ---------- Skrin penuh ---------- */
+
+/** Android masuk skrin penuh dan landscape. iPhone tidak membenarkannya, jadi pokok dilukis mengiring. */
+async function goFull() {
+  if (app.full) return;
+  app.full = true;
+  app.zoom = null;
+  glide += 1;
+  root.classList.add('penuh');
+  // Butang back pada phone keluar dari skrin penuh, bukan dari apps.
+  history.pushState({ full: true }, '');
+  sizeTree();
+  try {
+    await root.requestFullscreen({ navigationUI: 'hide' });
+    await screen.orientation.lock('landscape');
+  } catch {
+    if (app.full) root.classList.add('pusing');
+  }
+  sizeTree();
+}
+
+function leaveFull() {
+  if (!app.full) return;
+  app.full = false;
+  app.zoom = null;
+  glide += 1;
+  root.classList.remove('penuh', 'pusing');
+  screen.orientation?.unlock?.();
+  if (document.fullscreenElement) document.exitFullscreen().catch(console.error);
+  if (history.state?.full) history.back();
+  sizeTree();
+  glaze();
+}
+
+addEventListener('popstate', leaveFull);
+document.addEventListener('fullscreenchange', () => {
+  if (!document.fullscreenElement) leaveFull();
+});
 
 let pinch = null;
 
 const between = ([a, b]) => ({
-  x: (a.clientX + b.clientX) / 2,
-  y: (a.clientY + b.clientY) / 2,
+  ...pointOf((a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2),
   gap: Math.max(1, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)),
 });
 
