@@ -1,6 +1,7 @@
 import { anakClosed, clearCookie, guestCookie, hasLinkKey, issuePin, linkKey, login, makeCookie, readSession } from './auth.js';
 import { prepare } from './db.js';
 import { branch, checkPerson, pinBranch, upperName } from './people.js';
+import { announce, checkSubscription, subscribe, unsubscribe, vapid } from './push.js';
 import { GUEST, PERSONAL, pinsReady } from './roles.js';
 import { firstChildren, siblings } from '../public/tree.js';
 
@@ -22,6 +23,7 @@ const NEEDS = {
   'PUT settings/:id': 'deleteAny',
   'POST notices': 'announce',
   'PUT notices/:id': 'announce',
+  'POST notices/:id/send': 'announce',
   'DELETE notices/:id': 'announce',
   'POST album': 'album',
   'DELETE album/:id': 'album',
@@ -99,11 +101,18 @@ async function api(request, env, url) {
     case 'PUT settings/:id':
       return saveSetting(request, env, id);
     case 'POST notices':
-      return addNotice(request, env);
+      return addNotice(request, env, url);
+    case 'POST notices/:id/send':
+      return sendNotice(env, url, id);
     case 'PUT notices/:id':
       return editNotice(request, env, id);
     case 'DELETE notices/:id':
       return removeNotice(env, id);
+    case 'POST subs':
+      return addSubscription(request, env, me);
+    case 'DELETE subs':
+      await unsubscribe(env, (await body(request))?.endpoint);
+      return json({ ok: true });
     case 'POST album':
       return addToAlbum(request, env, me);
     case 'DELETE album/:id':
@@ -164,6 +173,8 @@ async function givePin(request, env, me, secret, id) {
   // Menukar PIN menamatkan sesi orang itu, jadi sub-admin tidak boleh menukar PIN adik-beradiknya.
   if (replace && !reach(me, people).has(id)) return fail(OUTSIDE, 403);
   const pin = await issuePin(env, id, replace);
+  // Phone yang masuk dengan PIN lama tidak lagi menerima pengumuman; phone pemilik mendaftar semula sendiri.
+  if (replace) await env.DB.prepare('DELETE FROM subs WHERE person = ?').bind(id).run();
   // PIN lama menamatkan sesinya, jadi orang yang menukar PIN sendiri diberi sesi baru.
   const headers = me.person === id ? { 'Set-Cookie': await makeCookie(secret, id, PERSONAL, pin) } : {};
   return json({ pin }, 200, headers);
@@ -213,12 +224,13 @@ const guestView = ({ id, name, born, dead, died, parent, spouse, divorced, photo
 });
 
 async function state(env, me) {
-  const [people, pins, closed, album, notices] = await Promise.all([
+  const [people, pins, closed, album, notices, { publicKey }] = await Promise.all([
     allPeople(env),
     env.DB.prepare('SELECT person, pin FROM pins').all(),
     anakClosed(env),
     env.DB.prepare(`SELECT id, owner, created FROM photos WHERE kind = 'album' ORDER BY created DESC, id`).all(),
     env.DB.prepare(`SELECT id, title, text, guests, created FROM notices ORDER BY created DESC, id`).all(),
+    vapid(env.DB),
   ]);
   if (me.role === GUEST) {
     return json({
@@ -227,6 +239,7 @@ async function state(env, me) {
       me: null,
       people: people.map(guestView),
       notices: notices.results.filter((n) => n.guests),
+      pushKey: publicKey,
       album: album.results.map((p) => view(p, me, 'album')),
     });
   }
@@ -250,6 +263,7 @@ async function state(env, me) {
       return item;
     }),
     notices: notices.results,
+    pushKey: publicKey,
     album: album.results.map((p) => view(p, me, 'album')),
   });
 }
@@ -407,16 +421,33 @@ function checkNotice(input) {
 const BAD_NOTICE = 'Tulis tajuk dahulu. Tajuk maksimum 80 huruf dan mesej 1000 huruf.';
 const LOST_NOTICE = 'Pengumuman ini sudah dibuang.';
 
-async function addNotice(request, env) {
+async function addNotice(request, env, url) {
   const value = checkNotice(await body(request));
   if (!value) return fail(BAD_NOTICE, 400);
   const count = await env.DB.prepare('SELECT COUNT(*) AS n FROM notices').first('n');
   if (count >= MAX_NOTICES) return fail('Pengumuman sudah penuh. Buang yang lama dahulu.', 409);
-  const id = crypto.randomUUID();
+  const notice = { id: crypto.randomUUID(), ...value, created: Date.now() };
   await env.DB.prepare('INSERT INTO notices (id, title, text, guests, created) VALUES (?, ?, ?, ?, ?)')
-    .bind(id, value.title, value.text, value.guests, Date.now())
+    .bind(notice.id, notice.title, notice.text, notice.guests, notice.created)
     .run();
-  return json({ id }, 201);
+  // Pengumuman sudah disimpan, jadi masalah notifikasi tidak menggagalkannya.
+  const push = await announce(env, notice, url.origin).catch((error) => {
+    console.error(error);
+    return { sent: 0, more: false };
+  });
+  return json({ id: notice.id, ...push }, 201);
+}
+
+/** Sambung penghantaran apabila phone lebih banyak daripada satu kumpulan. */
+async function sendNotice(env, url, id) {
+  const notice = await env.DB.prepare('SELECT * FROM notices WHERE id = ?').bind(id).first();
+  return notice ? json(await announce(env, notice, url.origin)) : fail(LOST_NOTICE, 404);
+}
+
+async function addSubscription(request, env, me) {
+  const subscription = checkSubscription(await body(request));
+  if (!subscription) return fail('Notifikasi tidak disokong oleh pelayar ini.', 400);
+  return (await subscribe(env, me, subscription)) ? json({ ok: true }, 201) : fail('Senarai notifikasi sudah penuh.', 409);
 }
 
 async function editNotice(request, env, id) {

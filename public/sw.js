@@ -1,5 +1,5 @@
 // Simpan rangka apps sahaja. Nama dan gambar keluarga tidak pernah masuk ke cache ini.
-const CACHE = 'rangka-v26';
+const CACHE = 'rangka-v27';
 const SHELL = [
   '/',
   '/style.css',
@@ -10,10 +10,12 @@ const SHELL = [
   '/lingkaran.webp',
   '/giliran.js',
   '/pesan.js',
+  '/notifikasi.js',
   '/tree.js',
   '/versi.js',
   '/manifest.webmanifest',
   '/icons/icon-192.png',
+  '/icons/badge-96.png',
   '/fonts/el-messiri-latin-600-normal.woff2',
   '/fonts/figtree-latin-wght-normal.woff2',
 ];
@@ -48,5 +50,30 @@ self.addEventListener('fetch', (event) => {
         return response;
       })
       .catch(async () => (await caches.match(url.pathname)) ?? Response.error()),
+  );
+});
+
+// `badge` ialah siluet pokok satu warna untuk bar status Android; `icon` ialah logo penuh apps.
+self.addEventListener('push', (event) => {
+  const { id, title, body } = event.data?.json() ?? {};
+  event.waitUntil(
+    self.registration.showNotification(title ?? 'Pengumuman keluarga', {
+      body: body || 'Tekan untuk baca di apps.',
+      icon: '/icons/icon-192.png',
+      badge: '/icons/badge-96.png',
+      tag: id,
+      lang: 'ms',
+    }),
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async ([page]) => {
+      if (!page) return self.clients.openWindow('/');
+      page.postMessage({ open: 'pengumuman' });
+      return page.focus();
+    }),
   );
 });

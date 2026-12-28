@@ -16,6 +16,10 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS notices (
     id TEXT PRIMARY KEY, title TEXT NOT NULL, text TEXT NOT NULL,
     guests INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL)`,
+  // Phone yang membenarkan notifikasi. `seen` ialah masa pengumuman terakhir yang dihantar kepadanya.
+  `CREATE TABLE IF NOT EXISTS subs (
+    endpoint TEXT PRIMARY KEY, p256dh TEXT NOT NULL, auth TEXT NOT NULL,
+    role TEXT NOT NULL, person TEXT, seen INTEGER NOT NULL)`,
 ];
 
 // Lajur yang ditambah selepas apps mula digunakan. Tambah di hujung sahaja; data lama kekal.
