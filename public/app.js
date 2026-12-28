@@ -469,7 +469,7 @@ ${atTop ? `<p class="soft">${people.length} orang. Tekan gambar untuk buka kelua
 <div class="zoom">${atTop && !picked ? '' : '<button class="btn" data-do="back"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Kembali</button>'}
 ${me ? '<button class="btn light" data-do="find-me">Cari saya</button>' : ''}
 <button class="btn light" data-do="whole">Pokok penuh</button></div>
-<div id="keluarga" class="${picked ? 'ada-bar' : ''}${isChild ? ' ada-pilihan' : ''}">${list.map((union, i) => unionCard(union, hub, i ? [] : above)).join('')}
+<div id="keluarga" class="${picked ? 'ada-bar' : ''}${isChild ? ' ada-pilihan' : ''}"${atTop ? ' data-puncak' : ''}>${list.map((union, i) => unionCard(union, hub, i ? [] : above)).join('')}
 ${loose.length ? `<section class="card keluarga"><p class="soft">Belum disambung dalam pokok</p><div class="lepas">${loose.map((p) => child(p, 1, true)).join('')}</div></section>` : ''}</div>
 ${picked ? pickedBar(picked) : ''}`;
 }
@@ -491,6 +491,8 @@ const GAP = 13;
  * mengikut keturunan mereka sahaja dan bukan menantu. `still`: lukisan semula, jadi animasinya tidak diulang.
  */
 function drawFamily(still = false) {
+  // Generasi pertama berada di atas sekali dalam kad yang ada tahap di bawahnya, atau pada skrin pertama.
+  const atTop = 'puncak' in ($('#keluarga')?.dataset ?? {});
   for (const card of document.querySelectorAll('#keluarga .keluarga')) {
     const svg = card.querySelector('.garis');
     if (!svg) continue;
@@ -541,7 +543,7 @@ function drawFamily(still = false) {
 
       const goal = kids.find((k) => k.node === chosen);
       if (!goal) return;
-      if (i === 0 && next && b && !side) partner = `M${hub === a ? b.x : a.x} ${a.y}H${x}`;
+      if (i === 0 && (next || atTop) && b && !side) partner = `M${hub === a ? b.x : a.x} ${a.y}H${x}`;
       const down = levelOf(goal);
       const turn = down === rows[0] ? [] : [{ x: RAIL, y: rows[0] }, { x: RAIL, y: down }];
       // Ibu atau bapa tunggal: garisan bersambung semula di bawah namanya, bukan melintasi nama itu.

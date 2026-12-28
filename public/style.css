@@ -452,10 +452,15 @@ nav .add b {
 .tree {
   padding: 0;
   overflow: auto;
+  scrollbar-width: none;
   background: linear-gradient(150deg, #ffffff40, transparent 40%), #ffffff6b;
   box-shadow: var(--rim), var(--lift);
   -webkit-backdrop-filter: blur(14px) saturate(1.4);
   backdrop-filter: var(--lens, blur(14px) saturate(1.4));
+}
+/* Bar skrol berbucu tajam dan keluar dari bucu kaca, jadi ia disorok. Leretan tetap berfungsi. */
+.tree::-webkit-scrollbar {
+  display: none;
 }
 /* Kad ini bergulung di dalam, jadi kacanya duduk pada kad itu sendiri. */
 .tree::before,
@@ -927,6 +932,10 @@ dialog::backdrop {
 .orang.pilih .avatar {
   outline: 4px solid #f0692a;
   outline-offset: 1px;
+}
+/* Gelang jingga jangan menyentuh nama di bawahnya. */
+.orang.pilih b {
+  top: 4px;
 }
 .ada-pilihan .baris .orang:not(.pilih) {
   opacity: 0.55;
