@@ -36,6 +36,8 @@ const ADDED_COLUMNS = {
   // Anak `parent` seorang sahaja, daripada perkahwinan lama. `former` ialah nama ibu atau bapa yang seorang lagi.
   outside: 'INTEGER NOT NULL DEFAULT 0',
   former: `TEXT NOT NULL DEFAULT ''`,
+  // Tanda "Developer" pada gambar. Tiada kebenaran tambahan.
+  developer: 'INTEGER NOT NULL DEFAULT 0',
 };
 
 const ready = new WeakMap();

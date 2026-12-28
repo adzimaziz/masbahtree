@@ -506,6 +506,38 @@ nav .add b {
   display: flex;
   flex: none;
 }
+.jemput > svg .lama {
+  stroke-dasharray: 0.1 14;
+}
+/* Tanda Developer: gelang jingga yang berpusing perlahan di belakang gambar. */
+.dev {
+  position: relative;
+  isolation: isolate;
+}
+.dev::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: -4px;
+  border-radius: 50%;
+  background: conic-gradient(#ffd9a8, #ff8a3d 25%, #c2410c 50%, #ff8a3d 75%, #ffd9a8);
+  box-shadow: 0 0 14px 3px #ff8a3dcc;
+}
+.node .dev::before {
+  bottom: 1px;
+}
+.badges .dev-tanda,
+.dev-tanda {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 8px;
+  background: #b3400f;
+  color: #fff;
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 700;
+  line-height: 1.2;
+}
 .late .avatar {
   filter: grayscale(1);
 }
@@ -788,6 +820,178 @@ dialog::backdrop {
   }
 }
 
+/* ---------- Pokok ikut keluarga ---------- */
+
+.keluarga {
+  --garis: var(--deep);
+  --gaya: solid;
+  padding: 18px 12px;
+}
+.keluarga.tone-1 {
+  --garis: #c2532a;
+}
+.keluarga.tone-2 {
+  --garis: #6a4fa3;
+}
+.keluarga.tone-3 {
+  --garis: #2b7d5b;
+}
+.keluarga.tone-4 {
+  --garis: #8a6a1f;
+}
+.keluarga.lama {
+  --garis: #a0307a;
+  --gaya: dotted;
+}
+.keluarga > .soft {
+  margin-bottom: 10px;
+  text-align: center;
+}
+.orang {
+  position: relative;
+  display: flex;
+  flex: 0 0 calc(100% / 3);
+  flex-direction: column;
+  align-items: center;
+  padding: 0 3px;
+  font-size: 14px;
+  line-height: 1.2;
+}
+.orang .avatar {
+  width: 76px;
+  height: 76px;
+  font-size: 23px;
+}
+.orang .face {
+  z-index: 1;
+}
+.orang .badges {
+  position: static;
+  min-height: 9px;
+  margin: -9px 0 3px;
+  z-index: 1;
+}
+.orang b {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.orang .ramai {
+  margin-top: 4px;
+  padding: 3px 9px;
+  border-radius: 11px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+.orang.saya .avatar {
+  outline: 4px solid #e2622b;
+  outline-offset: 2px;
+}
+.ibubapa {
+  display: flex;
+  justify-content: center;
+}
+.ibubapa .orang {
+  flex-basis: 40%;
+}
+.ibubapa .orang .avatar {
+  width: 88px;
+  height: 88px;
+  font-size: 26px;
+}
+/* Garisan perkahwinan, dan batang yang turun dari tengahnya kepada anak-anak. */
+.ibubapa .ikat {
+  position: relative;
+  flex: none;
+  width: 0;
+}
+.ibubapa .ikat::before,
+.ibubapa .ikat::after {
+  content: '';
+  position: absolute;
+  top: 43px;
+}
+.ibubapa .ikat::before {
+  left: -23px;
+  width: 46px;
+  border-top: 3px var(--gaya) var(--garis);
+}
+.ended .ibubapa .ikat::before {
+  border-top-style: dashed;
+}
+.ibubapa .ikat::after {
+  left: -1.5px;
+  bottom: 0;
+  border-left: 3px var(--gaya) var(--garis);
+}
+.keluarga:not(:has(.anak)) .ikat::after {
+  content: none;
+}
+.anak {
+  position: relative;
+  padding-top: 18px;
+}
+.anak::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: calc(50% - 1.5px);
+  height: 18px;
+  border-left: 3px var(--gaya) var(--garis);
+}
+.baris {
+  position: relative;
+  display: flex;
+  justify-content: center;
+}
+.baris .orang {
+  padding-top: 16px;
+  padding-bottom: 14px;
+}
+/* Garisan adik-beradik: dari tengah anak pertama ke tengah anak terakhir, dan turun ke setiap anak. */
+.baris .orang::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  border-top: 3px var(--gaya) var(--garis);
+}
+.baris .orang:first-child::before {
+  left: calc(50% - 1.5px);
+}
+.baris .orang:last-child::before {
+  right: calc(50% - 1.5px);
+}
+.baris .orang::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: calc(50% - 1.5px);
+  height: 18px;
+  border-left: 3px var(--gaya) var(--garis);
+}
+/* Lebih tiga anak: semua baris disambung pada satu garisan di sebelah kiri. */
+.banyak .baris {
+  justify-content: flex-start;
+  padding-left: 8px;
+}
+.banyak .baris .orang:first-child::before {
+  left: -8px;
+}
+.banyak .baris:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  inset: 0 auto -3px 0;
+  border-left: 3px var(--gaya) var(--garis);
+}
+.lepas {
+  display: flex;
+  flex-wrap: wrap;
+  row-gap: 14px;
+}
+
 /* ---------- Gerakan ---------- */
 
 /* Kad kaca hanya digerakkan, tidak dipudarkan: opacity mematikan biasan sepanjang animasi. */
@@ -795,11 +999,7 @@ dialog::backdrop {
   .titik {
     animation: kelip 3.6s calc(1.2s + var(--tahap) * 0.35s) ease-in-out infinite;
   }
-  .masuk 
-.jemput > svg .lama {
-  stroke-dasharray: 0.1 14;
-}
-.jemput > svg path {
+  .masuk .jemput > svg path {
     animation: turun 0.6s calc(0.5s + var(--tahap) * 0.3s) ease-out backwards;
   }
   .jemput .buka .icon {
@@ -849,6 +1049,17 @@ dialog::backdrop {
   .tumbuh .turun {
     animation: turun 0.45s calc(0.75s + var(--tahap) * 0.7s) ease-in-out backwards;
   }
+  .tumbuh .orang,
+  .mekar .orang:not(.terbang) {
+    animation: muncul 0.5s calc(var(--mula, 0.35s) + var(--tahap) * var(--laju, 0.6s)) cubic-bezier(0.3, 1.4, 0.5, 1) backwards;
+  }
+  .mekar {
+    --mula: 0.05s;
+    --laju: 0.2s;
+  }
+  .masuk .orang .avatar {
+    animation: none;
+  }
   @keyframes jelas {
     from {
       opacity: 0;
@@ -885,8 +1096,17 @@ dialog::backdrop {
     }
   }
 
-  .node.saya .avatar {
+  .node.saya .avatar,
+  .orang.saya .avatar {
     animation: denyut 0.65s 4 ease-in-out;
+  }
+  .dev::before {
+    animation: pusing 6s linear infinite;
+  }
+  @keyframes pusing {
+    to {
+      transform: rotate(1turn);
+    }
   }
   @keyframes denyut {
     50% {

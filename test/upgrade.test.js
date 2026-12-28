@@ -26,7 +26,7 @@ test('a database from the first release keeps its people and gains the new field
     assert.equal(people.length, 1);
     const { name, born, photo, phone, address, note, dead, died, divorced } = people[0];
     assert.deepEqual([dead, died, divorced], [0, null, 0]);
-    assert.deepEqual([people[0].outside, people[0].former], [0, '']);
+    assert.deepEqual([people[0].outside, people[0].former, people[0].developer], [0, '', 0]);
     assert.deepEqual([name, born, photo, phone, address, note], ['NAMA LAMA', 1960, 'gambar', '', '', '']);
 
     const saved = await call('PUT', 'people/a', { name: 'Nama Lama', born: 1960, phone: '012', version: 1 }, cookie);
