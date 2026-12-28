@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { hasFamily, pathTo, topOfTree, unions } from '../public/keluarga.js';
+import { hasFamily, levelsAbove, pathTo, topOfTree, unions } from '../public/keluarga.js';
 
 const p = (id, parent = null, spouse = null, more = {}) => ({ id, parent, spouse, ...more });
 const people = [
@@ -20,7 +20,7 @@ test('each marriage keeps its own children, and one marriage takes them all', ()
     ['sulung+bekas', 'b1', true, false],
     ['sulung+kini', 'k1', false, false],
     ['sulung', 'entah', false, false],
-    ['kini', 'bawaan', false, true],
+    ['sulung+kini', 'bawaan', false, true],
   ]);
   assert.deepEqual(shape('bongsu'), [['bongsu+menantu', 'cucu', false, false]]);
   assert.deepEqual(shape('cucu'), [['cucu', 'cicit', false, false]]);
@@ -37,6 +37,19 @@ test('everyone can be reached by opening one family at a time', () => {
     assert.ok(seen.includes(x), x.id);
     for (const id of steps) assert.ok(hasFamily(people, id));
   }
+});
+
+test('the levels above follow the marriage each person comes from', () => {
+  const extra = [...people, p('b2', 'b1'), p('w1', 'bawaan'), p('e1', 'entah')];
+  const line = (id) => levelsAbove(extra, extra.find((x) => x.id === id))
+    .map((l) => [l.parents.map((x) => x.id).join('+'), l.siblings, l.outside]);
+  const first = ['atuk+nenek', 1, false];
+  assert.deepEqual(line('atuk'), []);
+  assert.deepEqual(line('b1'), [first, ['sulung+bekas', 3, false]]);
+  assert.deepEqual(line('bawaan'), [first, ['sulung+kini', 3, true]]);
+  assert.deepEqual(line('entah'), [first, ['sulung', 3, false]]);
+  assert.deepEqual(line('cucu'), [first, ['bongsu+menantu', 0, false]]);
+  assert.deepEqual(line('asing'), []);
 });
 
 test('looped records do not hang', () => {
