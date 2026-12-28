@@ -55,7 +55,8 @@ export function pinMessage(people, me, pin) {
     '',
     '*Cara masuk*',
     '1. Tekan link di bawah mesej ini.',
-    '2. Masukkan PIN anda.',
+    '2. Taip PIN anda. Halaman anda akan terus dibuka.',
+    'Jangan tekan *Masuk sebagai tetamu*, sebab tetamu hanya boleh tengok.',
     '',
     '*Apa yang anda boleh buat*',
     `✅ Ubah nama, gambar dan maklumat ${join(['diri sendiri', ...others])}.`,
@@ -67,7 +68,7 @@ export function pinMessage(people, me, pin) {
     '',
     '🔒 PIN ini untuk anda seorang. Jangan kongsi dalam group.',
     '',
-    'Link anda:',
+    'Link apps:',
   ]
     .filter((line) => typeof line === 'string')
     .join('\n');
