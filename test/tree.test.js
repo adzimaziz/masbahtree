@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { COLUMN, layout, parentsOf, ROW } from '../public/tree.js';
+import { COLUMN, founders, layout, parentsOf, ROW } from '../public/tree.js';
 
 const p = (id, parent = null, spouse = null) => ({ id, parent, spouse });
 
@@ -88,4 +88,14 @@ test('only the divorced marriage line is marked as ended', () => {
   const ended = layout(people).lines.filter((line) => line[5]);
   assert.equal(ended.length, 1);
   assert.equal(ended[0][1], ended[0][3]);
+});
+
+test('the first generation is the top couple, whoever else is unattached', () => {
+  const n = (id, name, parent, spouse) => ({ ...p(id, parent, spouse), name });
+  const people = [
+    n('x', 'SESAT'), n('b', 'BIN MASBAH'), n('a', 'ASMAON'), n('m', 'MASBAH ALI', null, 'a'), n('c', 'MASBAH KECIL', 'a'),
+  ];
+  assert.deepEqual(founders(people, 'Masbah').map((q) => q.id), ['m', 'a']);
+  assert.deepEqual(founders([]), []);
+  assert.deepEqual(founders([p('a', 'b'), p('b', 'a')]), []);
 });
