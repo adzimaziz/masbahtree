@@ -41,6 +41,8 @@
 }
 html {
   background: var(--sky3);
+  /* Boleh skrol, tetapi halaman tidak boleh dizum. Pokok dan crop ada zum sendiri. */
+  touch-action: pan-x pan-y;
 }
 body {
   margin: 0;
@@ -341,6 +343,12 @@ nav .add b {
   flex: none;
 }
 
+.credit {
+  margin-top: 18px;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: center;
+}
 .pin {
   text-align: center;
 }
@@ -374,7 +382,6 @@ nav .add b {
   box-shadow: var(--rim), 0 4px 12px -4px #0b2b4833;
   font-size: 23px;
   font-weight: 600;
-  touch-action: manipulation;
 }
 .keys [data-key='padam'] {
   grid-column: 3;
@@ -396,7 +403,6 @@ nav .add b {
   padding: 0 14px;
 }
 .tree {
-  max-height: min(62vh, 560px);
   padding: 0;
   overflow: auto;
   background: linear-gradient(150deg, #ffffff40, transparent 40%), #ffffff6b;
@@ -660,6 +666,23 @@ dialog {
   color: var(--ink);
   -webkit-backdrop-filter: blur(22px) saturate(1.5);
   backdrop-filter: blur(22px) saturate(1.5);
+}
+/* Kekal di bucu kanan atas walaupun borang diskrol. */
+.x {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  float: right;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  margin: -8px -4px 0 10px;
+  padding: 0;
+  border-radius: 50%;
+  background: linear-gradient(180deg, #ffffffeb, #ffffffb3);
+  box-shadow: var(--rim), 0 4px 12px -4px #0b2b4859;
+  color: #0a4a75;
 }
 dialog::backdrop {
   background: #06213880;
