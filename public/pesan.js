@@ -1,5 +1,31 @@
 import { below } from './tree.js';
 
+/** Alamat pendek untuk semua link yang dikongsi. Ia membuka apps dan mengekalkan bahagian selepas #. */
+export const APP_LINK = 'https://4dz.im/masbah';
+
+/** Mesej pengenalan untuk group keluarga. Sesiapa boleh menghantarnya, jadi tiada nama penghantar. */
+export const introMessage = `Assalamualaikum semua 🌳
+
+Alhamdulillah, keluarga kita sekarang ada apps sendiri: *Pokok Keluarga Masbah*.
+
+Dalam apps ni kita boleh:
+👨‍👩‍👧‍👦 Tengok susur galur keluarga dari Masbah dan Asmaon sampai ke cucu cicit
+📸 Tengok gambar ahli keluarga dan album
+📝 Simpan nama, tahun lahir, no telefon dan alamat
+
+*Macam mana nak guna?*
+1. Setiap orang akan dapat link dan PIN sendiri melalui WhatsApp peribadi.
+2. Tekan link dan masukkan PIN.
+3. Semak maklumat anda, letak gambar yang cantik, dan tambah pasangan atau anak yang belum ada.
+
+Anda boleh kemas kini keluarga sendiri sahaja. Keluarga lain boleh tengok.
+
+🔒 PIN tu untuk anda seorang, jadi jangan kongsi dalam group ya.
+
+Link apps: ${APP_LINK}
+
+Jom sama-sama lengkapkan pokok keluarga kita, supaya anak cucu kenal saudara mara. Kalau ada nama yang salah atau tertinggal, beritahu admin apps ya ❤️`;
+
 const join = (words) => words.join(', ').replace(/, ([^,]*)$/, ' dan $1');
 
 /** Orang yang boleh diurus oleh penerima, dalam perkataan biasa. Peraturan sebenar ada di server. */
@@ -34,7 +60,7 @@ export function pinMessage(people, me, pin) {
     '*Apa yang anda boleh buat*',
     `✅ Ubah nama, gambar dan maklumat ${join(['diri sendiri', ...others])}.`,
     `✅ Tambah ${add} yang belum ada. Buka halaman anda, tekan ${buttons}.`,
-    others.length && '✅ Beri PIN kepada mereka. Buka halaman orang itu dan tekan *Hantar*. Kalau belum ada PIN, tekan *Cipta PIN* dahulu.',
+    others.length && '✅ Beri PIN kepada mereka. Buka halaman orang itu dan tekan *Hantar*.',
     !isTop && '👀 Keluarga orang lain, anda boleh tengok sahaja.',
     '',
     '🔒 PIN ini untuk anda seorang. Jangan kongsi dalam group.',

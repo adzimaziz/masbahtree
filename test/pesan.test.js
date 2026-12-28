@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { pinMessage } from '../public/pesan.js';
+import { APP_LINK, introMessage, pinMessage } from '../public/pesan.js';
 
 const p = (name, relation = {}) => ({ id: name, name, parent: null, spouse: null, divorced: 0, ...relation });
 const people = [
@@ -24,7 +24,14 @@ test('the message names only the relatives that person can manage', () => {
 test('the message fits what the recipient sees in the app', () => {
   assert.match(message('UMI'), /\+ Pasangan/);
   assert.doesNotMatch(message('AYAH'), /\+ Pasangan/);
-  assert.doesNotMatch(message('CUCU'), /Cipta PIN/);
+  assert.match(message('UMI'), /Beri PIN/);
+  assert.doesNotMatch(message('CUCU'), /Beri PIN/);
+  for (const { name } of people) assert.doesNotMatch(message(name), /Cipta PIN/);
   assert.doesNotMatch(message('ATUK'), /Keluarga orang lain/);
   for (const { name } of people) assert.match(message(name), /PIN anda: \*1234 5678\*/);
+});
+
+test('the family introduction carries the short link and no PIN or sender name', () => {
+  assert.equal(introMessage.split(APP_LINK).length, 2);
+  assert.doesNotMatch(introMessage, /workers\.dev|\d{6}|Adzim/);
 });
