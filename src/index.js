@@ -1,7 +1,7 @@
-import { anakClosed, clearCookie, hasLinkKey, issuePin, linkKey, login, makeCookie, readSession } from './auth.js';
+import { anakClosed, clearCookie, guestCookie, hasLinkKey, issuePin, linkKey, login, makeCookie, readSession } from './auth.js';
 import { prepare } from './db.js';
 import { branch, checkPerson, pinBranch, upperName } from './people.js';
-import { PERSONAL, pinsReady } from './roles.js';
+import { GUEST, PERSONAL, pinsReady } from './roles.js';
 import { firstChildren, siblings } from '../public/tree.js';
 
 const MAX_PHOTO = 1_000_000;
@@ -54,7 +54,9 @@ async function api(request, env, url) {
   const route = `${method} ${resource}${id ? '/:id' : ''}${sub ? `/${sub}` : ''}`;
 
   if (route === 'POST login') {
-    const result = await login(request, env, secret, (await body(request))?.pin ?? '');
+    const input = await body(request);
+    if (input?.guest === true) return json({ ok: true }, 200, { 'Set-Cookie': await guestCookie(secret) });
+    const result = await login(request, env, secret, input?.pin ?? '');
     if (result.error === 'limit') return fail('Terlalu banyak cubaan. Tunggu 15 minit.', 429);
     if (result.error === 'closed') return fail('PIN anak-anak sudah ditutup. Guna PIN sendiri, atau minta daripada admin.', 401);
     if (result.error) return fail('PIN salah. Cuba lagi.', 401);
@@ -66,7 +68,7 @@ async function api(request, env, url) {
   if (!me) return fail('Masukkan PIN dahulu.', 401);
 
   const needed = NEEDS[route];
-  const linked = LINKED.has(route) && (await linkOpens(request, env, secret, id));
+  const linked = me.role !== GUEST && LINKED.has(route) && (await linkOpens(request, env, secret, id));
   if (needed && !me.can.includes(needed) && !linked) {
     return fail('PIN anda tidak dibenarkan buat perkara ini.', 403);
   }
@@ -193,6 +195,13 @@ const view = ({ owner, ...item }, me, needed) => ({
   canDelete: me.can.includes(needed) && mayDelete(me, owner),
 });
 
+/** Medan yang dihantar kepada tetamu. No telefon, alamat dan nota tidak pernah meninggalkan server. */
+const guestView = ({ id, name, born, dead, died, parent, spouse, divorced, photo, created }) => ({
+  ...{ id, name: upperName(name), born, dead, died, parent, spouse, divorced, photo, created },
+  canEdit: false,
+  canDelete: false,
+});
+
 async function state(env, me) {
   const [people, pins, closed, album] = await Promise.all([
     allPeople(env),
@@ -200,6 +209,15 @@ async function state(env, me) {
     anakClosed(env),
     env.DB.prepare(`SELECT id, owner, created FROM photos WHERE kind = 'album' ORDER BY created DESC, id`).all(),
   ]);
+  if (me.role === GUEST) {
+    return json({
+      role: GUEST,
+      can: [],
+      me: null,
+      people: people.map(guestView),
+      album: album.results.map((p) => view(p, me, 'album')),
+    });
+  }
   const mine = reach(me, people);
   const visible = pinReach(me, people);
   const pinOf = new Map(pins.results.map(({ person, pin }) => [person, pin]));

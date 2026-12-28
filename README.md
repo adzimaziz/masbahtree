@@ -26,13 +26,13 @@ Untuk tukar PIN, ubah secret yang sama. Semua yang masuk dengan PIN lama perlu m
 
 ## Peraturan apps
 
-| | Admin | PIN peribadi | Anak-anak (kongsi) | Ahli (kongsi) |
-| --- | --- | --- | --- | --- |
-| Tengok pokok, maklumat ahli dan album | Ya | Ya | Ya | Ya |
-| Tambah ahli dan ubah maklumat atau gambar | Semua | Keluarga sendiri | Semua | Tidak |
-| Tengok, cipta dan tukar PIN peribadi | Semua | Keluarga sendiri | Tidak | Tidak |
-| Tambah atau buang gambar album | Ya | Tidak | Tidak | Tidak |
-| Buang ahli | Semua | Yang ditambah sendiri | Yang ditambah dari phone sendiri | Tidak |
+| | Admin | PIN peribadi | Anak-anak (kongsi) | Ahli (kongsi) | Tetamu (tanpa PIN) |
+| --- | --- | --- | --- | --- | --- |
+| Tengok pokok, maklumat ahli dan album | Ya | Ya | Ya | Ya | Ya, tanpa no telefon, alamat dan nota |
+| Tambah ahli dan ubah maklumat atau gambar | Semua | Keluarga sendiri | Semua | Tidak | Tidak |
+| Tengok, cipta dan tukar PIN peribadi | Semua | Keluarga sendiri | Tidak | Tidak | Tidak |
+| Tambah atau buang gambar album | Ya | Tidak | Tidak | Tidak | Tidak |
+| Buang ahli | Semua | Yang ditambah sendiri | Yang ditambah dari phone sendiri | Tidak | Tidak |
 
 ### PIN peribadi
 

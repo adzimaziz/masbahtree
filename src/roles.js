@@ -24,6 +24,9 @@ export const ROLES = {
 export const PERSONAL = 'waris';
 export const PERSONAL_CAN = ['add', 'edit', 'rename', 'portrait'];
 
+/** Tetamu masuk tanpa PIN. Dia hanya tengok, dan server tidak menghantar maklumat hubungan kepadanya. */
+export const GUEST = 'tetamu';
+
 export const isRole = (role) => Object.hasOwn(ROLES, role);
 
 /** Setiap PIN mesti 6 digit dan berlainan. */

@@ -8,7 +8,7 @@ import { below, CENTRE, family, firstChildren, founders, layout, parentsOf, ROW 
 const SHARED_PIN = 6;
 const PIN_LENGTH = 8;
 const EMPTY = { role: null, can: [], me: null, people: [], album: [] };
-const LEVELS = { admin: 'Admin', anak: 'Anak-anak', ahli: 'Ahli keluarga (tengok sahaja)' };
+const LEVELS = { admin: 'Admin', anak: 'Anak-anak', ahli: 'Ahli keluarga (tengok sahaja)', tetamu: 'Tetamu (tengok sahaja)' };
 const $ = (selector) => document.querySelector(selector);
 const view = $('#view');
 const nav = $('#nav');
@@ -83,6 +83,11 @@ async function refresh() {
   try {
     app.data = await api('GET', 'state');
     app.open = true;
+    // Orang yang membuka link sendiri perlu masukkan PIN, walaupun dia pernah masuk sebagai tetamu.
+    if (isGuest() && linked()) {
+      app.open = false;
+      lock();
+    }
     app.message = '';
   } catch (error) {
     if (error.status === 401) lock();
@@ -116,6 +121,7 @@ function report(error) {
 
 /* ---------- Paparan ---------- */
 
+const isGuest = () => app.data.role === 'tetamu';
 const can = (permission) => app.data.can.includes(permission);
 const person = (id) => app.data.people.find((p) => p.id === id);
 const avatar = (src, name) =>
@@ -194,8 +200,8 @@ const screens = {
     const withPhoto = people.filter((p) => p.photo).length;
     const newest = [...people].sort((a, b) => b.created - a.created).slice(0, 3);
     const share = `<div class="card"><div class="row"><span class="accent">${icon('ahli')}</span>
-<p>Sesiapa yang ada link dan PIN boleh masuk. ${app.data.me ? 'Hantar PIN kepada pasangan dan keturunan anda dari halaman mereka.' : can('rename') ? 'PIN ahli hanya boleh tengok.' : 'PIN anda untuk tengok, dan ubah halaman yang dihantar kepada anda sahaja.'}</p></div>
-<button class="btn light wide" data-do="share" style="margin-top:12px">Kongsi apps</button></div>`;
+<p>Sesiapa yang ada link boleh tengok sebagai tetamu. ${isGuest() ? 'Untuk ubah maklumat, masuk dengan PIN anda.' : app.data.me ? 'Hantar PIN kepada pasangan dan keturunan anda dari halaman mereka.' : can('rename') ? 'PIN ahli hanya boleh tengok.' : 'PIN anda untuk tengok, dan ubah halaman yang dihantar kepada anda sahaja.'}</p></div>
+<button class="btn light wide" data-do="share" style="margin-top:12px">Kongsi apps</button>${isGuest() ? '<button class="btn wide" data-do="logout" style="margin-top:10px">Masuk dengan PIN</button>' : ''}</div>`;
     if (!people.length && !can('add')) {
       return `${hero()}<div class="card"><h3>Pokok masih kosong</h3>
 <p class="soft" style="margin-top:6px">Ahli keluarga akan keluar di sini selepas admin atau anak-anak tambah.</p></div>${share}${installCard()}`;
@@ -245,7 +251,7 @@ ${can('album') ? '<p class="soft" style="margin-top:6px">Tambah gambar ramai-ram
 <div class="card list" id="results">${matches()}</div>
 ${pinCard()}<div class="card"><p style="text-align:center">Masuk sebagai <b>${esc(person(app.data.me)?.name ?? LEVELS[app.data.role] ?? '')}</b></p>
 ${app.data.me ? '<p class="soft" style="text-align:center;margin-top:4px">Anda boleh ubah halaman sendiri, pasangan dan keturunan anda. Halaman lain untuk tengok sahaja.</p>' : ''}
-<button class="btn light wide" data-do="logout" style="margin-top:12px">Log keluar</button></div>`;
+<button class="btn light wide" data-do="logout" style="margin-top:12px">${isGuest() ? 'Masuk dengan PIN' : 'Log keluar'}</button></div>`;
   },
 };
 
@@ -255,7 +261,8 @@ const pinScreen = () => `${hero()}<div class="card pin"><h2>Masukkan PIN</h2>
 <p class="soft" style="margin-top:6px">${linked() ? 'Lepas ini terus ke halaman anda.' : 'PIN 6 nombor? Tekan Masuk selepas taip.'}</p>
 ${pinDots()}
 <p role="alert" class="accent">${esc(app.message)}</p>
-<div class="keys">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 0].map((n) => `<button data-key="${n}">${n}</button>`).join('')}<button data-key="padam">Padam</button><button data-key="masuk" ${app.pin.length < SHARED_PIN ? 'disabled' : ''}>Masuk</button></div></div>`;
+<div class="keys">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 0].map((n) => `<button data-key="${n}">${n}</button>`).join('')}<button data-key="padam">Padam</button><button data-key="masuk" ${app.pin.length < SHARED_PIN ? 'disabled' : ''}>Masuk</button></div>
+${linked() ? '' : '<button class="btn light guest" data-do="guest">Masuk sebagai tetamu</button>'}</div>`;
 
 /**
  * Kemas kini titik, mesej dan butang Masuk sahaja. Melukis semula seluruh skrin akan mengulang
@@ -415,7 +422,7 @@ function closeSheet() {
 const canSendLink = (p) => p?.canEdit && p.pin === undefined && (app.data.me || !p.hasPin);
 
 // Kunci link lama terpakai untuk halaman yang tidak dibuka oleh PIN itu sendiri.
-const openPerson = (p) => (p.canEdit || app.keys[p.id] ? openForm(p) : openCard(p));
+const openPerson = (p) => (p.canEdit || (app.keys[p.id] && !isGuest()) ? openForm(p) : openCard(p));
 
 /* ---------- PIN peribadi ---------- */
 
@@ -894,10 +901,25 @@ const actions = {
     await prompt.prompt();
     render();
   },
+  async guest() {
+    if (app.busy) return;
+    app.busy = true;
+    try {
+      await api('POST', 'login', { guest: true });
+      app.tab = 'utama';
+      app.pin = '';
+      await refresh();
+      scrollTo(0, 0);
+    } catch (error) {
+      app.message = error.message;
+      drawPin();
+    }
+    app.busy = false;
+  },
   async logout() {
     try {
       await api('POST', 'logout');
-      saveKeys({});
+      if (!isGuest()) saveKeys({});
       lock();
       app.message = '';
       render();
