@@ -48,7 +48,7 @@ Admin boleh menjadikan mana-mana anak generasi pertama **sub-admin** dari halama
 
 ### Pokok ikut keluarga
 
-**Pokok** bermula dengan generasi pertama dan anak-anak mereka sahaja, tiga sebaris, supaya gambar dan nama kekal besar. Tekan seorang yang ada tanda bilangan orang untuk membuka keluarganya, dan butang back untuk naik satu tahap. Pasangan di setiap tahap atas kekal di atasnya, bersambung dari generasi pertama, dan adik-beradik mereka dilipat menjadi satu tanda. Tekan orang yang tiada keluarga sendiri untuk melihat garisan penuh sampai kepadanya; **Maklumat** membuka halamannya. Setiap perkahwinan mendapat kotak sendiri (`unions` dalam `public/keluarga.js`). **Pokok penuh** menunjukkan semua orang dalam satu gambar, dengan zum dan skrin penuh.
+**Pokok** bermula dengan generasi pertama dan anak-anak mereka sahaja, tiga sebaris, supaya gambar dan nama kekal besar. Tekan seorang yang ada tanda bilangan orang untuk membuka keluarganya, dan butang back untuk naik satu tahap. Pasangan di setiap tahap atas kekal di atasnya, bersambung dari generasi pertama, dan adik-beradik mereka dilipat menjadi satu tanda. Garisan jingga menunjukkan laluan dari generasi pertama sampai kepada orang yang dibuka; tekan pasangan atau anaknya untuk mengalihkannya, dan **Maklumat** untuk membuka halaman orang itu. Setiap perkahwinan mendapat kotak sendiri (`unions` dalam `public/keluarga.js`). **Pokok penuh** menunjukkan semua orang dalam satu gambar, dengan zum dan skrin penuh.
 
 Admin boleh meletakkan tanda **Developer** pada seseorang dari halamannya. Tanda itu tidak memberi apa-apa kebenaran.
 

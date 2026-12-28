@@ -949,7 +949,7 @@ dialog::backdrop {
 /* Lebih tiga anak: semua baris disambung pada satu garisan di sebelah kiri. */
 .banyak .baris {
   justify-content: flex-start;
-  padding-left: 8px;
+  padding: 0 8px;
 }
 .lepas {
   display: flex;
@@ -1026,7 +1026,7 @@ dialog::backdrop {
   flex: none;
   margin-left: auto;
 }
-.ada-pilihan {
+.ada-bar {
   margin-bottom: 96px;
 }
 
