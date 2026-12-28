@@ -249,11 +249,26 @@ ${app.data.me ? '<p class="soft" style="text-align:center;margin-top:4px">Anda b
   },
 };
 
+const pinDots = () => `<div class="dots ${app.message && !app.pin ? 'salah' : ''}" role="img" aria-label="${app.pin.length} daripada ${PIN_LENGTH} digit">${Array.from({ length: PIN_LENGTH }, (_, i) => `<i class="${i < app.pin.length ? 'on' : ''} ${i === app.pin.length - 1 ? 'baru' : ''}"></i>`).join('')}</div>`;
+
 const pinScreen = () => `${hero()}<div class="card pin"><h2>Masukkan PIN</h2>
 <p class="soft" style="margin-top:6px">${linked() ? 'Lepas ini terus ke halaman anda.' : 'PIN 6 nombor? Tekan Masuk selepas taip.'}</p>
-<div class="dots ${app.message && !app.pin ? 'salah' : ''}" role="img" aria-label="${app.pin.length} daripada ${PIN_LENGTH} digit">${Array.from({ length: PIN_LENGTH }, (_, i) => `<i class="${i < app.pin.length ? 'on' : ''} ${i === app.pin.length - 1 ? 'baru' : ''}"></i>`).join('')}</div>
+${pinDots()}
 <p role="alert" class="accent">${esc(app.message)}</p>
 <div class="keys">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 0].map((n) => `<button data-key="${n}">${n}</button>`).join('')}<button data-key="padam">Padam</button><button data-key="masuk" ${app.pin.length < SHARED_PIN ? 'disabled' : ''}>Masuk</button></div></div>`;
+
+/**
+ * Kemas kini titik, mesej dan butang Masuk sahaja. Melukis semula seluruh skrin akan mengulang
+ * animasi masuk, dan menggantikan kekunci yang mungkin sedang ditekan.
+ */
+function drawPin() {
+  $('.dots').outerHTML = pinDots();
+  $('[data-key=masuk]').disabled = app.pin.length < SHARED_PIN;
+  const message = $('.pin [role=alert]');
+  if (message.textContent === app.message) return;
+  message.textContent = app.message;
+  glaze();
+}
 
 const TABS = [
   ['utama', 'Utama'],
@@ -277,6 +292,8 @@ function animateScreen() {
     settled = setTimeout(() => view.classList.remove('masuk'), 1700);
     shown = order;
     if (app.tab === 'pokok') growTree();
+  } else {
+    view.classList.remove('masuk');
   }
 }
 
@@ -808,8 +825,7 @@ async function pressKey(key) {
   if (key === 'masuk' && app.pin.length < SHARED_PIN) return;
   app.message = '';
   if (key !== 'masuk') app.pin = key === 'padam' ? app.pin.slice(0, -1) : (app.pin + key).slice(0, PIN_LENGTH);
-  render();
-  $(`[data-key="${key}"]`)?.focus({ preventScroll: true });
+  drawPin();
   if (key !== 'masuk' && app.pin.length < PIN_LENGTH) return;
   app.busy = true;
   try {
@@ -822,7 +838,7 @@ async function pressKey(key) {
   }
   app.busy = false;
   app.pin = '';
-  render();
+  if (!app.open) drawPin();
 }
 
 /** Tekan sekali lagi untuk sahkan, kerana data yang dibuang tidak boleh dikembalikan. */
