@@ -1,6 +1,6 @@
 import { esc, hero, icon, initials, nextFace, photoUrl } from './art.js';
 import { glaze } from './glass.js';
-import { pinMessage } from './pesan.js';
+import { APP_LINK, introMessage, pinMessage } from './pesan.js';
 import { cropper, shrink } from './photo.js';
 import { below, CENTRE, family, founders, layout, parentsOf, ROW } from './tree.js';
 
@@ -195,7 +195,7 @@ const screens = {
     const newest = [...people].sort((a, b) => b.created - a.created).slice(0, 3);
     const share = `<div class="card"><div class="row"><span class="accent">${icon('ahli')}</span>
 <p>Sesiapa yang ada link dan PIN boleh masuk. ${app.data.me ? 'Hantar PIN kepada pasangan dan keturunan anda dari halaman mereka.' : can('rename') ? 'PIN ahli hanya boleh tengok.' : 'PIN anda untuk tengok, dan ubah halaman yang dihantar kepada anda sahaja.'}</p></div>
-<button class="btn light wide" data-do="share" style="margin-top:12px">Kongsi link</button></div>`;
+<button class="btn light wide" data-do="share" style="margin-top:12px">Kongsi apps</button></div>`;
     if (!people.length && !can('add')) {
       return `${hero()}<div class="card"><h3>Pokok masih kosong</h3>
 <p class="soft" style="margin-top:6px">Ahli keluarga akan keluar di sini selepas admin atau anak-anak tambah.</p></div>${share}${installCard()}`;
@@ -329,22 +329,24 @@ function toast(message) {
   toastTimer = setTimeout(() => (box.hidden = true), 5000);
 }
 
-async function shareLink(title, text, url, copyText = false) {
+/** Mesej yang sudah mengandungi link dihantar tanpa `url`. */
+async function shareLink(title, text, url, copied = 'Link disalin') {
+  const message = url ? `${text}\n${url}` : text;
   try {
-    if (navigator.share) await navigator.share({ title, text, url });
+    if (navigator.share) await navigator.share(url ? { title, text, url } : { title, text });
     else {
-      await navigator.clipboard.writeText(copyText ? `${text}\n${url}` : url);
-      toast(copyText ? 'Link dan PIN disalin' : 'Link disalin');
+      await navigator.clipboard.writeText(message);
+      toast(copied);
     }
   } catch (error) {
-    if (error.name !== 'AbortError') toast(`Salin link ini: ${url}`);
+    if (error.name !== 'AbortError') toast(`Salin link ini: ${url ?? APP_LINK}`);
   }
 }
 
 /* ---------- Link terus ke halaman seseorang ---------- */
 
 const LINK = '#ahli-';
-const linkTo = (id, key) => `${location.origin}/${LINK}${id}${key ? `.${key}` : ''}`;
+const linkTo = (id, key) => `${APP_LINK}/${LINK}${id}${key ? `.${key}` : ''}`;
 const linked = () => (location.hash.startsWith(LINK) ? location.hash.slice(LINK.length).split('.') : null);
 
 /** Admin dan anak-anak menghantar link berkunci; ahli hanya boleh kongsi link untuk tengok. */
@@ -460,7 +462,7 @@ function sendPin({ dataset }) {
     'Keluarga Masbah',
     pinMessage(app.data.people, p, spaced(p.pin)),
     linkTo(p.id),
-    true,
+    'Link dan PIN disalin',
   );
 }
 
@@ -832,7 +834,7 @@ const actions = {
   'close-photo': () => photoBox.close(),
   'delete-person': (button) => confirmDelete(button, `people/${app.form.id}`, `${app.form.name} dibuang`),
   'delete-photo': (button) => confirmDelete(button, `album/${button.dataset.id}`, 'Gambar dibuang'),
-  share: () => shareLink('Keluarga Masbah', 'Pokok keluarga kita', `${location.origin}/`),
+  share: () => shareLink('Keluarga Masbah', introMessage, undefined, 'Mesej dan link disalin'),
   'share-person': (button) => sharePerson(button.dataset.id ?? app.form.id),
   async install() {
     const prompt = app.installPrompt;

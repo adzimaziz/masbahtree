@@ -16,7 +16,7 @@ Semua langkah boleh dibuat dalam browser phone, di [dashboard Cloudflare](https:
    - `AHLI_PIN`: untuk ahli lain. Tengok sahaja, tidak boleh ubah apa-apa.
 4. Buka link `workers.dev` yang diberi dan kongsi dengan keluarga.
 
-Untuk guna domain sendiri, buka Worker itu di Cloudflare, **Settings**, **Domains & Routes**, **Add**, **Custom Domain**. Link yang dihantar ikut alamat yang sedang dibuka, dan link `workers.dev` lama terus berfungsi. Setiap alamat ada sesi sendiri, jadi PIN perlu dimasukkan sekali lagi di alamat baru.
+Untuk guna domain sendiri, buka Worker itu di Cloudflare, **Settings**, **Domains & Routes**, **Add**, **Custom Domain**. Semua link yang dikongsi dari apps guna alamat pendek `APP_LINK` dalam `public/pesan.js`, yang membuka alamat `workers.dev`; tukar kedua-duanya jika alamat apps bertukar. Link `workers.dev` lama terus berfungsi. Setiap alamat ada sesi sendiri, jadi PIN perlu dimasukkan sekali lagi di alamat baru.
 
 Kalau deploy gagal dengan ralat kebenaran D1, token build perlu kebenaran tambahan: cipta API token dengan kebenaran asal Workers Builds serta **D1: Edit**, pilih token itu dalam **Settings**, **Builds**, dan deploy semula.
 
