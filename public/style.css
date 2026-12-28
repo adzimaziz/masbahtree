@@ -437,12 +437,17 @@ nav .add b {
 
 .zoom {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin: 12px 0;
 }
 .zoom .btn {
   min-width: 48px;
   padding: 0 14px;
+}
+.node.saya .avatar {
+  outline: 4px solid #e2622b;
+  outline-offset: 2px;
 }
 .tree {
   padding: 0;
@@ -845,6 +850,15 @@ dialog::backdrop {
     }
   }
 
+  .node.saya .avatar {
+    animation: denyut 0.65s 4 ease-in-out;
+  }
+  @keyframes denyut {
+    50% {
+      outline-color: #e2622b80;
+      transform: scale(1.12);
+    }
+  }
   .dots.salah {
     animation: geleng 0.4s;
   }
