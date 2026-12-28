@@ -25,6 +25,8 @@ const app = {
   pin: '',
   message: '',
   busy: false,
+  // Butang tetamu ditekan sejak apps dibuka.
+  guest: false,
   form: null,
   // Lukis semula helaian yang menunjukkan PIN selepas PIN dicipta atau ditukar.
   redraw: null,
@@ -83,8 +85,9 @@ async function refresh() {
   try {
     app.data = await api('GET', 'state');
     app.open = true;
-    // Orang yang membuka link sendiri perlu masukkan PIN, walaupun dia pernah masuk sebagai tetamu.
-    if (isGuest() && linked()) {
+    // Setiap kali apps dibuka, tetamu melihat skrin PIN semula. Ahli yang tertekan butang tetamu
+    // tidak terperangkap apabila dia membuka link bersama PIN sendiri.
+    if (isGuest() && (!app.guest || linked())) {
       app.open = false;
       lock();
     }
@@ -520,7 +523,7 @@ function sendPin({ dataset }) {
   shareLink(
     'Keluarga Masbah',
     pinMessage(app.data.people, p, spaced(p.pin)),
-    linkTo(p.id),
+    APP_LINK,
     'Link dan PIN disalin',
   );
 }
@@ -841,6 +844,8 @@ async function pressKey(key) {
     app.tab = 'utama';
     await refresh();
     scrollTo(0, 0);
+    // PIN peribadi sudah mengenal pasti pemiliknya, jadi halamannya terus dibuka.
+    if (person(app.data.me) && !sheet.open) openPerson(person(app.data.me));
   } catch (error) {
     app.message = error.message;
   }
@@ -909,6 +914,7 @@ const actions = {
     try {
       await api('POST', 'login', { guest: true });
       app.tab = 'utama';
+      app.guest = true;
       app.pin = '';
       await refresh();
       scrollTo(0, 0);
