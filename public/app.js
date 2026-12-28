@@ -1,5 +1,6 @@
 import { esc, hero, icon, initials, nextFace, photoUrl } from './art.js';
 import { glaze } from './glass.js';
+import { pinMessage } from './pesan.js';
 import { cropper, shrink } from './photo.js';
 import { below, CENTRE, family, founders, layout, parentsOf, ROW } from './tree.js';
 
@@ -457,7 +458,7 @@ function sendPin({ dataset }) {
   const p = person(dataset.id);
   shareLink(
     'Keluarga Masbah',
-    `${p.name}, ini PIN anda untuk pokok Keluarga Masbah: ${spaced(p.pin)}\nBuka link ini dan masukkan PIN. Anda boleh ubah halaman sendiri, pasangan dan keturunan anda.`,
+    pinMessage(app.data.people, p, spaced(p.pin)),
     linkTo(p.id),
     true,
   );
