@@ -403,6 +403,11 @@ nav .add b {
 .keys [data-key='masuk']:disabled {
   opacity: 0.45;
 }
+.pin .guest {
+  width: 100%;
+  max-width: 290px;
+  margin: 14px auto 0;
+}
 .pin-row {
   display: flex;
   align-items: center;

@@ -1,4 +1,4 @@
-import { ROLES, PERSONAL, PERSONAL_CAN, isRole } from './roles.js';
+import { GUEST, ROLES, PERSONAL, PERSONAL_CAN, isRole } from './roles.js';
 
 const enc = new TextEncoder();
 const COOKIE = '__Host-sesi';
@@ -28,6 +28,8 @@ const signingKey = (secret, pin) => `${secret}:${pin}`;
 
 /** PIN yang sah sekarang untuk sesi ini, atau null jika sudah ditutup. */
 async function currentPin(env, id, role) {
+  // Tiada PIN untuk tetamu; tandatangan pada sesi memastikan peranan itu tidak boleh ditukar.
+  if (role === GUEST) return GUEST;
   if (role === PERSONAL) return env.DB.prepare('SELECT pin FROM pins WHERE person = ?').bind(id).first('pin');
   if (role === 'anak' && (await anakClosed(env))) return null;
   return env[ROLES[role].secret];
@@ -43,11 +45,12 @@ export async function readSession(request, env, secret) {
     .find((c) => c.startsWith(`${COOKIE}=`))
     ?.slice(COOKIE.length + 1);
   const [id, role, expires, mac] = (raw ?? '').split('.');
-  if (!mac || !(isRole(role) || role === PERSONAL) || !(Number(expires) > Date.now())) return null;
+  if (!mac || !(isRole(role) || role === PERSONAL || role === GUEST) || !(Number(expires) > Date.now())) return null;
   const pin = await currentPin(env, id, role);
   if (!pin) return null;
   const expected = await hmac(signingKey(secret, pin), `${id}.${role}.${expires}`);
   if (!same(mac, expected)) return null;
+  if (role === GUEST) return { id, role, can: [] };
   return role === PERSONAL ? { id, role, person: id, can: PERSONAL_CAN } : { id, role, can: ROLES[role].can };
 }
 
@@ -79,6 +82,8 @@ export function visitorKey(ip) {
   const zeros = ip.includes('::') ? Array(Math.max(0, 8 - left.length - right.length)).fill('0') : [];
   return [...left, ...zeros, ...right].slice(0, 4).map((part) => part.replace(/^0+(?=.)/, '')).join(':');
 }
+
+export const guestCookie = (secret) => makeCookie(secret, crypto.randomUUID(), GUEST, GUEST);
 
 /** @returns {Promise<{cookie: string} | {error: 'pin' | 'limit' | 'closed'}>} */
 export async function login(request, env, secret, pin) {

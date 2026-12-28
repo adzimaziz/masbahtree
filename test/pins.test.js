@@ -303,3 +303,46 @@ test('reading a PIN never opens more than the reader already has', () => {
     }
   }
 });
+
+test('a guest sees the tree without contact details, and can change nothing', async () => {
+  assert.equal(await edit(admin, 'PAKSU', { phone: '012', address: 'Rumah', note: 'Rahsia' }), 200);
+  const { key } = (await admin('GET', `people/${id.PAKSU}/link`)).data;
+  await pinFor('UMI');
+  const guest = client();
+  assert.equal((await guest('POST', 'login', { guest: true })).status, 200);
+  const seen = await state(guest);
+  assert.deepEqual([seen.role, seen.can, seen.me, seen.people.length], ['tetamu', [], null, 12]);
+  const fields = ['born', 'canDelete', 'canEdit', 'created', 'dead', 'died', 'divorced', 'id', 'name', 'parent', 'photo', 'spouse'];
+  for (const p of seen.people) assert.deepEqual(Object.keys(p).sort(), fields);
+  assert.doesNotMatch(JSON.stringify(seen), /012|Rumah|Rahsia/);
+
+  const link = { 'X-Link-Key': key };
+  const page = `people/${id.PAKSU}`;
+  const refused = [
+    ['POST', 'people', { name: 'X', parent: id.ATUK }],
+    ['PUT', page, { name: 'X', version: 2 }],
+    ['DELETE', page],
+    ['PUT', `${page}/photo`, JPEG],
+    ['GET', `${page}/link`],
+    ['POST', `${page}/pin`, {}],
+    ['PUT', `${page}/subadmin`, { on: true }],
+    ['PUT', 'settings/anak', { closed: true }],
+    ['POST', 'album', JPEG],
+    ['DELETE', 'album/x'],
+  ];
+  for (const [method, path, data] of refused) {
+    assert.equal((await guest(method, path, data, link)).status, 403, `${method} ${path}`);
+  }
+  assert.equal((await guest('POST', 'login', { pin: secrets.ADMIN_PIN })).status, 200);
+  assert.equal((await state(guest)).role, 'admin');
+});
+
+test('a guest session cannot be changed into another role', async () => {
+  const res = await server.fetch('/api/login', { method: 'POST', headers: { Origin: origin }, body: '{"guest":true}' });
+  const cookie = res.headers.get('set-cookie').split(';')[0];
+  for (const role of ['admin', 'anak', 'ahli', 'waris']) {
+    const forged = cookie.replace('.tetamu.', `.${role}.`);
+    assert.notEqual(forged, cookie);
+    assert.equal((await client()('GET', 'state', undefined, { Cookie: forged })).status, 401, role);
+  }
+});
