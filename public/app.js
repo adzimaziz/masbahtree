@@ -162,13 +162,6 @@ function drawLines(lines) {
   return [...groups].map(([key, d]) => `<path class="${key}" d="${d}"/>`).join('');
 }
 
-/** Zum yang memuatkan seluruh pokok dalam kad, ikut lebar dan tinggi skrin. */
-function fitZoom(width, height) {
-  const roomX = Math.min(innerWidth, 480) - 32;
-  const roomY = Math.min(innerHeight * 0.62, 560);
-  return Math.min(1.2, roomX / width, roomY / height);
-}
-
 /** Kecilkan huruf jika satu perkataan terlalu panjang untuk sebaris. */
 function labelSize(name) {
   const longest = Math.max(...name.split(' ').map((word) => word.length));
@@ -219,13 +212,12 @@ const screens = {
     const { people } = app.data;
     if (!people.length) return screens.utama();
     const { width, height, nodes, lines } = layout(people);
-    const zoom = app.zoom ?? fitZoom(width, height);
-    return `<h2>Pokok keluarga</h2><p class="soft">Leret untuk bergerak. Tekan gambar untuk tengok${can('rename') ? ' atau ubah' : ' maklumat'}.</p>
+    return `<h2>Pokok keluarga</h2><p class="soft">Cubit untuk zum, leret untuk bergerak. Tekan gambar untuk tengok${can('rename') ? ' atau ubah' : ' maklumat'}.</p>
 <div class="zoom"><button class="btn light" data-zoom="0.8" aria-label="Kecilkan">−</button>
 <button class="btn light" data-zoom="1.25" aria-label="Besarkan">+</button>
 <button class="btn light" data-zoom="fit">Muat skrin</button></div>
-<div class="card tree" id="tree" data-zoomed="${zoom}"><div style="width:${width * zoom}px;height:${height * zoom}px">
-<div class="canvas" style="width:${width}px;height:${height}px;transform:scale(${zoom})">
+<div class="card tree" id="tree" data-width="${width}" data-height="${height}"><div>
+<div class="canvas" style="width:${width}px;height:${height}px">
 <svg width="${width}" height="${height}" aria-hidden="true">${drawLines(lines)}</svg>
 ${nodes.map((n) => `<button class="node" data-person="${esc(n.person.id)}" style="left:${n.x}px;top:${n.y}px;--tahap:${Math.floor(n.y / ROW)}">${face(n.person)}<span class="badges">${badges(n.person)}</span><span class="label"${labelSize(n.person.name)}>${esc(n.person.name)}</span></button>`).join('')}
 </div></div></div>`;
@@ -297,7 +289,8 @@ function render() {
   const old = $('#tree');
   const scroll = old && [old.scrollLeft, old.scrollTop];
   nav.hidden = !app.open;
-  view.innerHTML = app.open ? screens[app.tab]() : pinScreen();
+  const credit = !app.open || app.tab === 'utama' ? '<p class="credit">Developed by Adzim</p>' : '';
+  view.innerHTML = (app.open ? screens[app.tab]() : pinScreen()) + credit;
   nav.innerHTML = TABS.map(([id, label]) =>
     id === 'tambah'
       ? can('add')
@@ -305,6 +298,7 @@ function render() {
         : `<button class="add" data-do="find"><b>${icon('cari')}</b>Cari</button>`
       : `<button data-tab="${id}" ${app.tab === id ? 'aria-current="page"' : ''}>${icon(id)}${label}</button>`,
   ).join('');
+  sizeTree();
   if (scroll && $('#tree')) [$('#tree').scrollLeft, $('#tree').scrollTop] = scroll;
   glaze();
 }
@@ -375,7 +369,7 @@ function followLink() {
 
 function openSheet(html) {
   document.body.append($('#toast'));
-  sheet.innerHTML = html;
+  sheet.innerHTML = `<button type="button" class="x" data-do="close" aria-label="Tutup"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>${html}`;
   if (!sheet.open) sheet.showModal();
 }
 
@@ -413,11 +407,11 @@ ${facts.length ? `<dl>${facts.map(([label, value]) => `<dt>${label}</dt><dd>${va
 <button class="btn" data-do="close">Tutup</button></div>`);
 }
 
-function openForm(p) {
+function openForm(p, relation = {}) {
   const first = !app.data.people.length;
   app.form = p
     ? { ...p, kind: p.spouse ? 'pasangan' : p.parent ? 'anak' : 'akar', who: p.spouse ?? p.parent ?? '' }
-    : { id: null, with: '', name: '', born: '', phone: '', address: '', note: '', photo: null, dead: 0, died: '', divorced: 0, kind: first ? 'akar' : 'anak', who: '' };
+    : { id: null, with: '', name: '', born: '', phone: '', address: '', note: '', photo: null, dead: 0, died: '', divorced: 0, kind: first ? 'akar' : 'anak', who: '', ...relation };
   if (p?.parent && person(p.parent)) {
     const { hub, partners } = family(app.data.people, person(p.parent));
     // Dengan dua pasangan atau lebih, borang bertanya ibu dan bapa secara berasingan.
@@ -448,7 +442,7 @@ function partnerField(f) {
 
 const marriageField = (f) =>
   f.kind === 'pasangan'
-    ? `<label for="divorced">Status perkahwinan<select id="divorced">${option('', 'Masih berkahwin, atau berpisah kerana meninggal', !f.divorced)}${option('1', 'Bercerai', f.divorced)}</select></label>`
+    ? `<label for="divorced">Status perkahwinan<select id="divorced">${option('', 'Tidak bercerai', !f.divorced)}${option('1', 'Bercerai', f.divorced)}</select></label>`
     : '';
 
 /** Anak disambung kepada pasangan yang dipilih; itu yang menentukan perkahwinannya. */
@@ -470,6 +464,17 @@ function portraitField(f) {
   return `<div class="portrait">${bigFace(src, f.name)}
 <div><button type="button" class="btn light" data-do="edit-photo">Edit gambar</button>
 <p class="soft" style="margin-top:6px">Tekan gambar untuk tengok</p></div></div>`;
+}
+
+/** Pasangan baru disambung kepada ahli keluarga, jadi halaman menantu cuma ada "+ Anak". */
+const addButtons = (f) => `<div class="actions"><button type="button" class="btn light" data-do="add-relative" data-kind="anak">+ Anak</button>
+${f.spouse ? '' : '<button type="button" class="btn light" data-do="add-relative" data-kind="pasangan">+ Pasangan</button>'}</div>`;
+
+function addRelative(button) {
+  const { id, changed } = app.form;
+  if (changed) return toast('Tekan Simpan dulu supaya perubahan di halaman ini tak hilang.');
+  openForm(null, { kind: button.dataset.kind, who: id });
+  sheet.scrollTop = 0;
 }
 
 function drawForm() {
@@ -496,6 +501,7 @@ ${f.id && marriages(f) ? `<p class="soft" style="margin-top:14px">Perkahwinan: $
     : `<p class="soft" style="margin-top:14px">${esc(summary(f))}</p>`;
   openSheet(`<form id="person-form"><h2 id="sheet-title">${f.id ? 'Maklumat ahli' : 'Tambah ahli'}</h2>
 ${portraitField(f)}
+${f.id && can('add') ? addButtons(f) : ''}
 <label for="name">Nama<input id="name" required maxlength="60" autocomplete="off" autocapitalize="characters" value="${esc(f.name)}"></label>
 ${details}
 <label for="phone">No telefon (tak wajib)<input id="phone" type="tel" maxlength="40" autocomplete="off" value="${esc(f.phone)}"></label>
@@ -559,7 +565,7 @@ async function usePhoto(button) {
     if (app.form !== form || !photoBox.open) return;
     if (form.preview) URL.revokeObjectURL(form.preview);
     // Gambar asal disimpan sementara supaya crop boleh dibetulkan sebelum tekan Simpan.
-    Object.assign(form, { blob, source, spot, preview: URL.createObjectURL(blob) });
+    Object.assign(form, { changed: true, blob, source, spot, preview: URL.createObjectURL(blob) });
     drawForm();
     photoBox.close();
   } catch {
@@ -683,6 +689,7 @@ async function confirmDelete(button, path, message) {
 
 const actions = {
   add: () => openForm(null),
+  'add-relative': addRelative,
   find() {
     app.tab = 'ahli';
     render();
@@ -726,12 +733,103 @@ function openPhoto(id) {
 ${item.canDelete ? `<button class="quiet" data-do="delete-photo" data-id="${esc(id)}">Buang gambar ini</button>` : ''}`);
 }
 
-function setZoom(value) {
-  const now = Number($('#tree').dataset.zoomed);
-  app.zoom = value === 'fit' ? null : Math.min(1.6, Math.max(0.05, now * Number(value)));
-  view.classList.remove('masuk', 'tumbuh');
-  render();
+/* ---------- Zum pokok ---------- */
+
+const MAX_ZOOM = 2.5;
+
+/** Kotak pokok boleh membesar sehingga ke atas bar menu, dan zum asal memuatkan seluruh pokok di dalamnya. */
+function sizeTree() {
+  const tree = $('#tree');
+  if (!tree) return;
+  const room = Math.max(240, nav.offsetTop - 56 - tree.offsetTop);
+  tree.style.maxHeight = `${room}px`;
+  app.fit = Math.min(1.2, tree.clientWidth / tree.dataset.width, room / tree.dataset.height);
+  scaleTree(app.zoom ?? app.fit);
 }
+
+function scaleTree(zoom) {
+  const tree = $('#tree');
+  const { width, height } = tree.dataset;
+  const size = tree.firstElementChild;
+  tree.dataset.zoomed = zoom;
+  size.style.width = `${width * zoom}px`;
+  size.style.height = `${height * zoom}px`;
+  size.firstElementChild.style.transform = `scale(${zoom})`;
+}
+
+/** Titik pokok yang berada di (x, y) pada skrin. */
+function treePoint(x, y) {
+  const box = $('#tree').firstElementChild.getBoundingClientRect();
+  const zoom = Number($('#tree').dataset.zoomed);
+  return { x: (x - box.left) / zoom, y: (y - box.top) / zoom };
+}
+
+/** Zum dan kekalkan `point` di bawah (x, y), supaya pokok membesar dari tempat yang disentuh. */
+function zoomTree(value, point, x, y) {
+  const tree = $('#tree');
+  const zoom = Math.min(MAX_ZOOM, Math.max(app.fit, value));
+  app.zoom = zoom > app.fit * 1.01 ? zoom : null;
+  scaleTree(zoom);
+  const box = tree.firstElementChild.getBoundingClientRect();
+  tree.scrollLeft += box.left + point.x * zoom - x;
+  tree.scrollTop += box.top + point.y * zoom - y;
+}
+
+const stopGrowing = () => view.classList.remove('masuk', 'tumbuh');
+
+function setZoom(value) {
+  stopGrowing();
+  const box = $('#tree').getBoundingClientRect();
+  const [x, y] = [box.left + box.width / 2, box.top + box.height / 2];
+  zoomTree(value === 'fit' ? app.fit : $('#tree').dataset.zoomed * value, treePoint(x, y), x, y);
+  glaze();
+}
+
+let pinch = null;
+
+const between = ([a, b]) => ({
+  x: (a.clientX + b.clientX) / 2,
+  y: (a.clientY + b.clientY) / 2,
+  gap: Math.max(1, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)),
+});
+
+view.addEventListener(
+  'touchstart',
+  (event) => {
+    if (event.touches.length !== 2 || !event.target.closest('#tree')) return;
+    if (event.cancelable) event.preventDefault();
+    stopGrowing();
+    const { x, y, gap } = between(event.touches);
+    pinch = { gap, zoom: Number($('#tree').dataset.zoomed), point: treePoint(x, y) };
+    // Kanta dilukis ikut saiz kotak, jadi guna kaca kabur biasa sementara saiznya berubah.
+    $('#tree').style.removeProperty('--lens');
+  },
+  { passive: false },
+);
+
+view.addEventListener(
+  'touchmove',
+  (event) => {
+    if (!pinch || event.touches.length !== 2 || !$('#tree')) return;
+    if (event.cancelable) event.preventDefault();
+    const { x, y, gap } = between(event.touches);
+    zoomTree((pinch.zoom * gap) / pinch.gap, pinch.point, x, y);
+  },
+  { passive: false },
+);
+
+for (const type of ['touchend', 'touchcancel']) {
+  document.addEventListener(type, () => {
+    if (!pinch) return;
+    pinch = null;
+    glaze();
+  });
+}
+
+addEventListener('resize', sizeTree);
+
+// iPhone tidak menghormati user-scalable, jadi cubitan pada halaman dihalang di sini.
+document.addEventListener('gesturestart', (event) => event.preventDefault());
 
 document.addEventListener('click', (event) => {
   const button = event.target.closest('button');
@@ -765,6 +863,7 @@ document.addEventListener('input', ({ target }) => {
     glaze();
   } else if (app.form && ['name', 'kind', 'who', 'with', 'born', 'dead', 'died', 'divorced', 'phone', 'address', 'note'].includes(target.id)) {
     app.form[target.id] = target.value;
+    app.form.changed = true;
     if (target.id === 'kind') {
       const root = target.value === 'akar';
       $('label[for=who]').hidden = root;
