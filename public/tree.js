@@ -11,6 +11,12 @@ const BAR_ROOM = 32;
 const ARC = 6;
 const ASIDE = 16;
 
+/** Alihkan seseorang bersama laluan yang membawa kepadanya. */
+const shift = (node, dx) => {
+  const move = (points) => points?.map(([x, y]) => [x + dx, y]);
+  return { ...node, x: node.x + dx, stem: move(node.stem), join: move(node.join), other: node.other === undefined ? undefined : node.other + dx };
+};
+
 /** Orang yang berkahwin dengan `person`, atau dengan pasangannya jika dia sendiri yang disambung. */
 export function family(people, person) {
   const hub = people.find((p) => p.id === person.spouse) ?? person;
@@ -85,6 +91,8 @@ function stack(groups) {
  * @returns {{width: number, height: number, nodes: {person: object, x: number, y: number}[], lines: number[][]}}
  *   x ialah tengah lajur. Setiap garisan ialah
  *   [x1, y1, x2, y2, nomborPerkahwinan, sudahBercerai, perkahwinanLama].
+ *   Untuk `routeTo`, anak menyimpan `stem`, iaitu titik dari ibu atau bapa keturunannya sampai
+ *   kepadanya, dan `other`, tempat pasangan yang garisannya bertemu di tengah. Menantu menyimpan `join`.
  */
 export function layout(people) {
   const ids = new Set(people.map((p) => p.id));
@@ -104,12 +112,16 @@ export function layout(people) {
     const xOf = new Map(couple.map((p, i) => [p.id, COLUMN / 2 + i * COLUMN]));
     const hubX = xOf.get(person.id);
     const nodes = couple.map((p) => ({ person: p, x: xOf.get(p.id), y: top + PAD }));
+    const nodeOf = new Map();
     const lines = [];
+    const centre = top + CENTRE;
+    const joins = new Map([[person.id, []]]);
 
     const marriages = partners.map((partner, tone) => {
       const x = xOf.get(partner.id);
       const ended = Boolean(partner.divorced);
       const near = Math.abs(x - hubX) === COLUMN;
+      joins.set(partner.id, [[x, centre]]);
       if (near) {
         lines.push([hubX, top + CENTRE, x, top + CENTRE, tone, ended]);
       } else {
@@ -118,20 +130,25 @@ export function layout(people) {
         lines.push([start, top + CENTRE, start, top + ARC, tone, ended]);
         lines.push([start, top + ARC, x, top + ARC, tone, ended]);
         lines.push([x, top + ARC, x, top + CENTRE, tone, ended]);
+        joins.set(partner.id, [[start, centre], [start, top + ARC], [x, top + ARC], [x, centre]]);
       }
       const parents = many ? [partner.id] : [person.id, partner.id];
-      return { parents, x: near ? (x + hubX) / 2 : x, from: top + CENTRE, tone };
+      const middle = (x + hubX) / 2;
+      return near
+        ? { parents, x: middle, from: centre, tone, path: [[middle, centre]], other: x }
+        : { parents, x, from: centre, tone, path: joins.get(partner.id) };
     });
     // Anak yang pasangan ibu atau bapanya belum dipilih, atau tiada.
     if (partners.length !== 1) {
-      marriages.push({ parents: [person.id], x: hubX, from: top + CENTRE, tone: many ? partners.length : 0 });
+      marriages.push({ parents: [person.id], x: hubX, from: centre, tone: many ? partners.length : 0, path: [[hubX, centre]] });
     }
     // Anak perkahwinan lama turun dari ibu atau bapanya seorang, sedikit ke tepi supaya tidak
     // bertindih dengan garisan perkahwinan sekarang.
     couple.forEach((p, i) => {
       const x = xOf.get(p.id);
       const side = Math.sign(x - hubX) || -1;
-      marriages.push({ parents: [p.id], x: x + side * ASIDE, from: top + CENTRE, tone: partners.length + 1 + i, outside: true });
+      const path = [...joins.get(p.id), [x + side * ASIDE, centre]];
+      marriages.push({ parents: [p.id], x: x + side * ASIDE, from: centre, tone: partners.length + 1 + i, outside: true, path });
     });
 
     const groups = marriages
@@ -160,7 +177,9 @@ export function layout(people) {
     for (const group of groups) {
       group.anchors = [];
       for (const branch of group.branches) {
-        nodes.push(...branch.nodes.map((n) => ({ ...n, x: n.x + cursor })));
+        const moved = branch.nodes.map((n) => shift(n, cursor));
+        nodes.push(...moved);
+        nodeOf.set(branch, moved.find((n) => n.person === branch.person));
         lines.push(...branch.lines.map(([a, b, c, d, ...rest]) => [a + cursor, b, c + cursor, d, ...rest]));
         group.anchors.push(branch.anchor + cursor);
         cursor += branch.width;
@@ -174,19 +193,27 @@ export function layout(people) {
       lines.push([group.x, group.from, group.x, bar, group.tone, false, outside]);
       lines.push([Math.min(group.x, ...anchors), bar, Math.max(group.x, ...anchors), bar, group.tone, false, outside]);
       for (const x of anchors) lines.push([x, bar, x, top + ROW + PAD, group.tone, false, outside]);
+      for (const branch of group.branches) {
+        const child = nodeOf.get(branch);
+        child.stem = [...group.path, [group.x, bar], [child.x, bar], [child.x, top + ROW + CENTRE]];
+        child.other = group.other;
+      }
     });
 
+    for (const n of nodes) if (joins.has(n.person.id) && n.person !== person) n.join = joins.get(n.person.id);
+
     return {
+      person,
       width,
       anchor: hubX - start,
-      nodes: nodes.map((n) => ({ ...n, x: n.x - start })),
+      nodes: nodes.map((n) => shift(n, -start)),
       lines: lines.map(([a, b, c, d, ...rest]) => [a - start, b, c - start, d, ...rest]),
     };
   };
 
   const result = { width: 0, height: 0, nodes: [], lines: [] };
   const append = (branch) => {
-    result.nodes.push(...branch.nodes.map((n) => ({ ...n, x: n.x + result.width })));
+    result.nodes.push(...branch.nodes.map((n) => shift(n, result.width)));
     result.lines.push(...branch.lines.map(([a, b, c, d, ...rest]) => [a + result.width, b, c + result.width, d, ...rest]));
     result.width += branch.width;
   };
@@ -195,4 +222,28 @@ export function layout(people) {
   for (const p of people) if (!placed.has(p.id)) append(place(p, 0));
   result.height = Math.max(0, ...result.nodes.map((n) => n.y - PAD + ROW));
   return result;
+}
+
+/**
+ * Laluan dalam `layout` dari puncak pokok sampai kepada seseorang, mengikut keturunan sahaja.
+ * @returns {number[][][]} garisan utama, kemudian cabang pendek daripada pasangan di puncak jika ada
+ */
+export function routeTo(people, nodes, id) {
+  const nodeOf = new Map(nodes.map((n) => [n.person.id, n]));
+  const target = nodeOf.get(id);
+  if (!target) return [];
+  let hub = family(people, target.person).hub;
+  let first = null;
+  const seen = new Set();
+  const main = target.join ? [...target.join] : [];
+  while (nodeOf.get(hub.id)?.stem && !seen.has(hub.id)) {
+    seen.add(hub.id);
+    first = nodeOf.get(hub.id);
+    main.unshift(...first.stem);
+    hub = family(people, people.find((p) => p.id === hub.parent)).hub;
+  }
+  const top = nodeOf.get(hub.id);
+  main.unshift([top.x, top.y - PAD + CENTRE]);
+  if (main.length < 2) return [];
+  return first?.other === undefined ? [main] : [main, [[first.other, main[1][1]], main[1]]];
 }
