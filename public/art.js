@@ -1,3 +1,4 @@
+import { rota } from './giliran.js';
 import { founders } from './tree.js';
 
 export const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -33,21 +34,46 @@ const SPOTS = [
   [212, 140],
 ];
 
-const fruit = (person, i) => {
+const fruitFace = (person, i) => {
   const [x, y] = SPOTS[i];
   const face = person.photo
     ? `<clipPath id="buah-${i}"><circle cx="${x}" cy="${y}" r="20"/></clipPath>
        <image href="${esc(photoUrl(person.photo))}" x="${x - 20}" y="${y - 20}" width="40" height="40" clip-path="url(#buah-${i})" preserveAspectRatio="xMidYMid slice"/>`
     : `<circle cx="${x}" cy="${y}" r="20" fill="var(--tint)"/>
        <text x="${x}" y="${y + 5}" text-anchor="middle" font-size="15" font-weight="700" fill="var(--ink)">${esc(initials(person.name))}</text>`;
-  return `<g class="buah" style="--giliran:${i}"><circle cx="${x}" cy="${y}" r="23" fill="#fff"/>${face}</g>`;
+  return `<circle cx="${x}" cy="${y}" r="23" fill="#fff"/>${face}`;
 };
+const fruit = (person, i) => `<g class="buah" style="--giliran:${i}">${fruitFace(person, i)}</g>`;
 
-/** Pokok hiasan: Masbah sentiasa di tengah atas, kemudian ahli yang ada gambar. */
+// Tempat yang bertukar berselang-seli, supaya dua gambar bersebelahan tidak bertukar berturut-turut.
+const turns = rota([0, 3, 1, 5, 2, 4]);
+
+/** Tukar satu gambar pada pokok hiasan. Tempat 0 milik Masbah dan tidak pernah bertukar. */
+export async function nextFace(people, still) {
+  const turn = turns.next();
+  const person = turn && people.find((p) => p.id === turn.id);
+  if (!person) return;
+  if (person.photo) {
+    const image = new Image();
+    image.src = photoUrl(person.photo);
+    await image.decode().catch(() => {});
+  }
+  const spot = turn.spot + 1;
+  const group = document.querySelectorAll('.hero .buah')[spot];
+  if (!group || !still()) return;
+  await group.animate({ transform: ['scale(1)', 'scale(0)'] }, { duration: 260, easing: 'ease-in', fill: 'forwards' }).finished;
+  group.innerHTML = fruitFace(person, spot);
+  for (const old of group.getAnimations()) old.cancel();
+  group.animate({ transform: ['scale(0)', 'scale(1)'] }, { duration: 520, easing: 'cubic-bezier(0.3, 1.5, 0.5, 1)' });
+}
+
+/** Pokok hiasan: Masbah sentiasa di tengah atas, dan ahli lain yang ada gambar bergilir di sekelilingnya. */
 export const hero = (people = []) => {
   const [first] = founders(people, 'Masbah');
-  const rest = people.filter((p) => p !== first).sort((a, b) => !!b.photo - !!a.photo);
-  const shown = (first ? [first, ...rest] : rest).slice(0, SPOTS.length);
+  const rest = people.filter((p) => p !== first);
+  const pictured = rest.filter((p) => p.photo);
+  const ids = turns.sync((pictured.length >= SPOTS.length - 1 ? pictured : rest).map((p) => p.id));
+  const shown = first ? [first, ...ids.map((id) => people.find((p) => p.id === id))] : [];
   return `<div class="card hero"><h1>Keluarga Masbah</h1>
 <svg viewBox="0 0 360 260" aria-hidden="true">
 <defs><radialGradient id="daun" cx=".35" cy=".25" r=".8"><stop stop-color="#eafaff"/><stop offset=".35" stop-color="#7fd0e6"/><stop offset="1" stop-color="#1b7aa6"/></radialGradient>

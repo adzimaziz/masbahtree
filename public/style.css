@@ -343,6 +343,10 @@ nav .add b {
   flex: none;
 }
 
+.hero .buah {
+  transform-box: fill-box;
+  transform-origin: center;
+}
 .credit {
   margin-top: 18px;
   font-size: 14px;
