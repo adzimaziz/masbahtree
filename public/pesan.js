@@ -60,7 +60,7 @@ export function pinMessage(people, me, pin) {
     '*Apa yang anda boleh buat*',
     `✅ Ubah nama, gambar dan maklumat ${join(['diri sendiri', ...others])}.`,
     `✅ Tambah ${add} yang belum ada. Buka halaman anda, tekan ${buttons}.`,
-    others.length && '✅ Beri PIN kepada mereka. Buka halaman orang itu dan tekan *Hantar*. Kalau belum ada PIN, tekan *Cipta PIN* dahulu.',
+    others.length && '✅ Beri PIN kepada mereka. Buka halaman orang itu dan tekan *Hantar*.',
     !isTop && '👀 Keluarga orang lain, anda boleh tengok sahaja.',
     '',
     '🔒 PIN ini untuk anda seorang. Jangan kongsi dalam group.',

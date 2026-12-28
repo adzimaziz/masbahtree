@@ -24,7 +24,9 @@ test('the message names only the relatives that person can manage', () => {
 test('the message fits what the recipient sees in the app', () => {
   assert.match(message('UMI'), /\+ Pasangan/);
   assert.doesNotMatch(message('AYAH'), /\+ Pasangan/);
-  assert.doesNotMatch(message('CUCU'), /Cipta PIN/);
+  assert.match(message('UMI'), /Beri PIN/);
+  assert.doesNotMatch(message('CUCU'), /Beri PIN/);
+  for (const { name } of people) assert.doesNotMatch(message(name), /Cipta PIN/);
   assert.doesNotMatch(message('ATUK'), /Keluarga orang lain/);
   for (const { name } of people) assert.match(message(name), /PIN anda: \*1234 5678\*/);
 });
