@@ -46,6 +46,10 @@ Admin boleh menjadikan mana-mana anak generasi pertama **sub-admin** dari halama
 - Menukar PIN menamatkan sesi lama. PIN disimpan dalam D1 supaya boleh ditunjukkan semula.
 - Selepas semua anak ada PIN sendiri, admin boleh tekan **Tutup PIN kongsi** untuk mematikan `ANAK_PIN`. Ia boleh dibuka semula.
 
+### Anak perkahwinan lama
+
+Jika seorang menantu sudah ada anak dengan bekas pasangannya, buka halaman menantu itu, tekan **+ Anak**, dan pilih **Perkahwinan lama**. Anak itu disambung kepada menantu seorang dengan garisan bertitik, dan nama bekas pasangan hanya ditulis pada halaman anak itu. Ahli keluarga yang dikahwininya boleh menguruskan anak itu selagi mereka tidak bercerai.
+
 ### Pengumuman
 
 Admin menulis pengumuman di **Utama**. Semua ahli yang ada PIN boleh membacanya. Tetamu masuk tanpa PIN, jadi mereka hanya nampak pengumuman yang admin buka kepada semua.

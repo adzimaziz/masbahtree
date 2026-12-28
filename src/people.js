@@ -48,16 +48,32 @@ export function checkPerson(input, people, id = null) {
     }
   }
   const divorced = spouse && input.divorced ? 1 : 0;
-  return { value: { name, born, parent, spouse, phone, address, note, dead, died, divorced } };
+  const outside = parent && input.outside ? 1 : 0;
+  const former = outside ? upperName(text(input.former).replace(/\s+/g, ' ')) : '';
+  if (former.length > 60) return { error: 'Nama pasangan lama terlalu panjang. Had 60 huruf.' };
+  return { value: { name, born, parent, spouse, phone, address, note, dead, died, divorced, outside, former } };
 }
 
 /** Ahli itu sendiri, serta semua yang disambung di bawahnya. */
 export function descendants(people, id) {
+  return walk(people, id, () => true);
+}
+
+/**
+ * Seperti `descendants`, tetapi anak perkahwinan lama seorang menantu kekal dengan menantu itu
+ * sahaja selepas dia bercerai dengan ahli keluarga ini.
+ */
+function household(people, id) {
+  const left = new Set(people.filter((p) => p.spouse && p.divorced).map((p) => p.id));
+  return walk(people, id, (p) => !(p.outside && left.has(p.parent)));
+}
+
+function walk(people, id, follows) {
   const found = new Set([id]);
   let size;
   do {
     size = found.size;
-    for (const p of people) if (found.has(p.parent) || found.has(p.spouse)) found.add(p.id);
+    for (const p of people) if ((found.has(p.parent) || found.has(p.spouse)) && follows(p)) found.add(p.id);
   } while (found.size > size);
   return found;
 }
@@ -70,12 +86,12 @@ export function descendants(people, id) {
 export function branch(people, id) {
   const me = people.find((p) => p.id === id);
   if (!me) return new Set();
-  if (!me.spouse) return descendants(people, id);
+  if (!me.spouse) return household(people, id);
   const only = people.filter((p) => p.spouse === me.spouse).length === 1;
   const found = new Set(me.divorced ? [id] : [id, me.spouse]);
   for (const child of people) {
-    if (child.parent !== id && !(only && child.parent === me.spouse)) continue;
-    for (const below of descendants(people, child.id)) found.add(below);
+    if (child.parent !== id && !(only && child.parent === me.spouse && !child.outside)) continue;
+    for (const below of household(people, child.id)) found.add(below);
   }
   return found;
 }
@@ -88,7 +104,7 @@ export function branch(people, id) {
 export function pinBranch(people, id) {
   const mine = branch(people, id);
   const { spouse } = people.find((p) => p.id === id) ?? {};
-  if (spouse && ![...descendants(people, spouse)].every((q) => mine.has(q))) mine.delete(spouse);
+  if (spouse && ![...household(people, spouse)].every((q) => mine.has(q))) mine.delete(spouse);
   for (const p of people) if (p.id !== id && p.spouse && p.divorced) mine.delete(p.id);
   return mine;
 }

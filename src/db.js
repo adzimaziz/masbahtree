@@ -33,6 +33,9 @@ const ADDED_COLUMNS = {
   divorced: 'INTEGER NOT NULL DEFAULT 0',
   // Sub-admin yang dipilih oleh admin; lihat `siblings` dalam public/tree.js.
   subadmin: 'INTEGER NOT NULL DEFAULT 0',
+  // Anak `parent` seorang sahaja, daripada perkahwinan lama. `former` ialah nama ibu atau bapa yang seorang lagi.
+  outside: 'INTEGER NOT NULL DEFAULT 0',
+  former: `TEXT NOT NULL DEFAULT ''`,
 };
 
 const ready = new WeakMap();

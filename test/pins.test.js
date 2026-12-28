@@ -305,16 +305,16 @@ test('reading a PIN never opens more than the reader already has', () => {
 });
 
 test('a guest sees the tree without contact details, and can change nothing', async () => {
-  assert.equal(await edit(admin, 'PAKSU', { phone: '012', address: 'Rumah', note: 'Rahsia' }), 200);
+  assert.equal(await edit(admin, 'PAKSU', { phone: '012 345', address: 'Rumah', note: 'Rahsia' }), 200);
   const { key } = (await admin('GET', `people/${id.PAKSU}/link`)).data;
   await pinFor('UMI');
   const guest = client();
   assert.equal((await guest('POST', 'login', { guest: true })).status, 200);
   const seen = await state(guest);
   assert.deepEqual([seen.role, seen.can, seen.me, seen.people.length], ['tetamu', [], null, 12]);
-  const fields = ['born', 'canDelete', 'canEdit', 'created', 'dead', 'died', 'divorced', 'id', 'name', 'parent', 'photo', 'spouse'];
+  const fields = ['born', 'canDelete', 'canEdit', 'created', 'dead', 'died', 'divorced', 'id', 'name', 'outside', 'parent', 'photo', 'spouse'];
   for (const p of seen.people) assert.deepEqual(Object.keys(p).sort(), fields);
-  assert.doesNotMatch(JSON.stringify(seen), /012|Rumah|Rahsia/);
+  assert.doesNotMatch(JSON.stringify(seen), /012 345|Rumah|Rahsia/);
 
   const link = { 'X-Link-Key': key };
   const page = `people/${id.PAKSU}`;
@@ -345,4 +345,43 @@ test('a guest session cannot be changed into another role', async () => {
     assert.notEqual(forged, cookie);
     assert.equal((await client()('GET', 'state', undefined, { Cookie: forged })).status, 401, role);
   }
+});
+
+test('children of an earlier marriage follow the in-law, also after a divorce', async () => {
+  const add = async (call, name, relation) => {
+    const res = await call('POST', 'people', { name, ...relation });
+    if (res.status === 201) id[name] = res.data.id;
+    return res.status;
+  };
+  const dua = await enter('DUA');
+  assert.equal(await add(dua, 'LAMA', { parent: id.DUA, outside: true, former: ' bekas  dua ' }), 201);
+  assert.equal(await add(dua, 'CUCU LAMA', { parent: id.LAMA }), 201);
+  const { people } = await state(admin);
+  const lama = people.find((p) => p.name === 'LAMA');
+  assert.deepEqual([lama.outside, lama.former], [1, 'BEKAS DUA']);
+
+  const sees = (list, who) => ['LAMA', 'CUCU LAMA'].every((name) => branch(list, id[who]).has(id[name]));
+  for (const who of ['DUA', 'PAKSU', 'ATUK']) assert.ok(sees(people, who), who);
+  for (const who of ['SATU', 'UMI']) assert.ok(!sees(people, who), who);
+  const own = await enter('LAMA');
+  assert.equal(await edit(own, 'LAMA', { outside: false }), 403);
+  assert.equal(await edit(own, 'LAMA', { note: 'saya' }), 200);
+
+  assert.equal(await edit(admin, 'DUA', { divorced: true }), 200);
+  const after = (await state(admin)).people;
+  assert.ok(sees(after, 'DUA'));
+  for (const who of ['PAKSU', 'ATUK']) assert.ok(!sees(after, who), who);
+  assert.ok(branch(after, id.PAKSU).has(id['ANAK DUA']));
+});
+
+test('an existing child can be moved to an earlier marriage, and older apps keep it there', async () => {
+  const paksu = await enter('PAKSU');
+  assert.equal(await edit(paksu, 'ANAK DUA', { outside: true, former: 'x' }), 200);
+  const read = async () => (await state(admin)).people.find((p) => p.name === 'ANAK DUA');
+  const { outside, former, ...old } = await read();
+  assert.deepEqual([outside, former], [1, 'X']);
+  assert.equal((await paksu('PUT', `people/${old.id}`, { ...old, note: 'lama' })).status, 200);
+  assert.deepEqual([(await read()).outside, (await read()).former], [1, 'X']);
+  assert.equal((await paksu('PUT', `people/${old.id}`, { ...old, version: old.version + 1, parent: id.SATU })).status, 200);
+  assert.equal((await read()).outside, 0);
 });

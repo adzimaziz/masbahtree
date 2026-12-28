@@ -152,13 +152,13 @@ function staysInBranch(me, people, saved, before) {
   const mine = branch(people, me.person);
   const anchor = saved.parent ?? saved.spouse;
   const oldAnchor = before && (before.parent ?? before.spouse);
-  if (!before || anchor !== oldAnchor || saved.spouse !== before.spouse) {
+  if (!before || anchor !== oldAnchor || saved.spouse !== before.spouse || saved.outside !== before.outside) {
     if (!mine.has(anchor) || (before && (before.id === me.person || !mine.has(oldAnchor)))) return false;
   }
   const others = people.filter((p) => p.id !== saved.id);
   const partners = others.filter((p) => saved.spouse && p.spouse === saved.spouse);
   const pinned = before?.spouse !== saved.spouse && partners.length === 1 ? partners[0].id : null;
-  const after = others.map((p) => (pinned && p.parent === saved.spouse ? { ...p, parent: pinned } : p));
+  const after = others.map((p) => (pinned && p.parent === saved.spouse && !p.outside ? { ...p, parent: pinned } : p));
   const next = branch([...after, saved], me.person);
   return next.has(saved.id) && [...next].every((id) => id === saved.id || mine.has(id));
 }
@@ -217,8 +217,8 @@ const view = ({ owner, ...item }, me, needed) => ({
 });
 
 /** Medan yang dihantar kepada tetamu. No telefon, alamat dan nota tidak pernah meninggalkan server. */
-const guestView = ({ id, name, born, dead, died, parent, spouse, divorced, photo, created }) => ({
-  ...{ id, name: upperName(name), born, dead, died, parent, spouse, divorced, photo, created },
+const guestView = ({ id, name, born, dead, died, parent, spouse, divorced, outside, photo, created }) => ({
+  ...{ id, name: upperName(name), born, dead, died, parent, spouse, divorced, outside, photo, created },
   canEdit: false,
   canDelete: false,
 });
@@ -276,8 +276,8 @@ async function addPerson(request, env, me) {
   const id = crypto.randomUUID();
   if (!staysInBranch(me, people, { ...value, id })) return fail(OUTSIDE, 403);
   const insert = env.DB.prepare(
-    `INSERT INTO people (id, name, born, parent, spouse, phone, address, note, dead, died, divorced, owner, created)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO people (id, name, born, parent, spouse, phone, address, note, dead, died, divorced, outside, former, owner, created)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   )
     .bind(
       id,
@@ -291,6 +291,8 @@ async function addPerson(request, env, me) {
       value.dead,
       value.died,
       value.divorced,
+      value.outside,
+      value.former,
       me.id,
       Date.now(),
     );
@@ -308,7 +310,7 @@ function keepFirstMarriage(env, people, hub) {
   const partners = people.filter((p) => hub && p.spouse === hub);
   if (partners.length !== 1) return [];
   return [
-    env.DB.prepare('UPDATE people SET parent = ?, version = version + 1 WHERE parent = ?').bind(partners[0].id, hub),
+    env.DB.prepare('UPDATE people SET parent = ?, version = version + 1 WHERE parent = ? AND outside = 0').bind(partners[0].id, hub),
   ];
 }
 
@@ -322,17 +324,20 @@ async function editPerson(request, env, me, id, linked) {
   // Medan yang tidak dihantar (contohnya oleh apps versi lama di phone) kekal seperti asal.
   const { phone = current.phone, address = current.address, note = current.note } = input ?? {};
   const { dead = current.dead, died = current.died, divorced = current.divorced } = input ?? {};
+  // Jika versi lama memindahkan anak ini kepada orang lain, dia bukan lagi anak perkahwinan lama itu.
+  const kept = (input?.parent ?? null) === current.parent;
+  const { outside = kept ? current.outside : 0, former = current.former } = input ?? {};
   const details = { name: input?.name, phone, address, note };
   // Tanpa kebenaran `edit`, hubungan, tahun lahir dan status juga kekal seperti asal.
   const wanted = full
-    ? { ...input, ...details, dead, died, divorced }
+    ? { ...input, ...details, dead, died, divorced, outside, former }
     : { ...current, ...details };
   const { value, error } = checkPerson(wanted, people, id);
   if (error) return fail(error, 400);
   if (full && !staysInBranch(me, people, { ...current, ...value }, current)) return fail(OUTSIDE, 403);
   const saved = await env.DB.prepare(
     `UPDATE people SET name = ?, born = ?, parent = ?, spouse = ?, phone = ?, address = ?, note = ?,
-       dead = ?, died = ?, divorced = ?, version = version + 1
+       dead = ?, died = ?, divorced = ?, outside = ?, former = ?, version = version + 1
      WHERE id = ? AND version = ?`,
   )
     .bind(
@@ -346,6 +351,8 @@ async function editPerson(request, env, me, id, linked) {
       value.dead,
       value.died,
       value.divorced,
+      value.outside,
+      value.former,
       id,
       Number(input?.version) || 0,
     )

@@ -27,26 +27,26 @@ test('looped or orphaned records still appear', () => {
 
 test('children hang below the marriage they belong to', () => {
   const people = [
-    p('nasir'), p('liza', null, 'nasir'), p('aka', null, 'nasir'),
-    p('l1', 'liza'), p('l2', 'liza'), p('k1', 'aka'), p('n1', 'nasir'),
+    p('ayah'), p('ibu1', null, 'ayah'), p('ibu2', null, 'ayah'),
+    p('l1', 'ibu1'), p('l2', 'ibu1'), p('k1', 'ibu2'), p('n1', 'ayah'),
   ];
   const { nodes, lines } = layout(people);
   const at = Object.fromEntries(nodes.map((n) => [n.person.id, n]));
-  assert.ok(at.liza.x < at.nasir.x && at.nasir.x < at.aka.x);
+  assert.ok(at.ibu1.x < at.ayah.x && at.ayah.x < at.ibu2.x);
   assert.ok(at.l1.x < at.n1.x && at.l2.x < at.n1.x && at.n1.x < at.k1.x);
 
   // Ikut garisan dari setiap anak ke atas: ia mesti sampai kepada pasangan yang betul sahaja.
   const tone = (id) => lines.find(([x, , x2, y2]) => x === at[id].x && x2 === x && y2 === at[id].y)[4];
-  const marriage = (id) => lines.find(([x, y, x2, y2]) => y === y2 && x === at.nasir.x && x2 === at[id].x)[4];
-  assert.equal(tone('l1'), marriage('liza'));
-  assert.equal(tone('l2'), marriage('liza'));
-  assert.equal(tone('k1'), marriage('aka'));
+  const marriage = (id) => lines.find(([x, y, x2, y2]) => y === y2 && x === at.ayah.x && x2 === at[id].x)[4];
+  assert.equal(tone('l1'), marriage('ibu1'));
+  assert.equal(tone('l2'), marriage('ibu1'));
+  assert.equal(tone('k1'), marriage('ibu2'));
   assert.equal(new Set([tone('l1'), tone('k1'), tone('n1')]).size, 3);
-  const bars = lines.filter(([, y, , y2]) => y === y2 && y > at.nasir.y + 64).map((l) => l[1]);
+  const bars = lines.filter(([, y, , y2]) => y === y2 && y > at.ayah.y + 64).map((l) => l[1]);
   assert.equal(new Set(bars).size, 3);
 
   const names = (id) => parentsOf(people, people.find((x) => x.id === id)).map((x) => x.id);
-  assert.deepEqual([names('l1'), names('k1'), names('n1')], [['nasir', 'liza'], ['nasir', 'aka'], ['nasir']]);
+  assert.deepEqual([names('l1'), names('k1'), names('n1')], [['ayah', 'ibu1'], ['ayah', 'ibu2'], ['ayah']]);
 });
 
 test('four marriages stay in order without a line running through another spouse', () => {
@@ -58,6 +58,24 @@ test('four marriages stay in order without a line running through another spouse
   assert.ok(level.every(([x, , x2]) => Math.abs(x - x2) === COLUMN));
 });
 
+/** Garisan anak daripada perkahwinan berlainan tidak boleh bertindih. */
+function separate(people, label) {
+  const below = layout(people).lines.filter(([, y1, , y2]) => y2 > 60 && (y1 !== y2 || y1 > 60));
+  for (const a of below) {
+    for (const b of below) {
+      if (a[4] >= b[4]) continue;
+      for (const [along, across] of [[0, 1], [1, 0]]) {
+        if (a[across] !== a[across + 2] || b[across] !== b[across + 2]) continue;
+        if (Math.abs(a[across] - b[across]) > 0.001) continue;
+        const shared =
+          Math.min(Math.max(a[along], a[along + 2]), Math.max(b[along], b[along + 2])) -
+          Math.max(Math.min(a[along], a[along + 2]), Math.min(b[along], b[along + 2]));
+        assert.ok(shared <= 0.001, `${label}: ${a} / ${b}`);
+      }
+    }
+  }
+}
+
 test('lines of different marriages never run on top of each other', () => {
   for (let code = 0; code < 4 ** 5; code += 1) {
     // Bilangan anak bagi empat pasangan, dan anak yang belum pasti.
@@ -66,20 +84,7 @@ test('lines of different marriages never run on top of each other', () => {
     ['a', 'b', 'c', 'd', 'h'].forEach((x, i) => {
       for (let n = 0; n < counts[i]; n += 1) people.push(p(`${x}${n}`, x));
     });
-    const below = layout(people).lines.filter(([, y1, , y2]) => y2 > 60 && (y1 !== y2 || y1 > 60));
-    for (const a of below) {
-      for (const b of below) {
-        if (a[4] >= b[4]) continue;
-        for (const [along, across] of [[0, 1], [1, 0]]) {
-          if (a[across] !== a[across + 2] || b[across] !== b[across + 2]) continue;
-          if (Math.abs(a[across] - b[across]) > 0.001) continue;
-          const shared =
-            Math.min(Math.max(a[along], a[along + 2]), Math.max(b[along], b[along + 2])) -
-            Math.max(Math.min(a[along], a[along + 2]), Math.min(b[along], b[along + 2]));
-          assert.ok(shared <= 0.001, `${counts}: ${a} / ${b}`);
-        }
-      }
-    }
+    separate(people, `${counts}`);
   }
 });
 
@@ -98,4 +103,37 @@ test('the first generation is the top couple, whoever else is unattached', () =>
   assert.deepEqual(founders(people, 'Masbah').map((q) => q.id), ['m', 'a']);
   assert.deepEqual(founders([]), []);
   assert.deepEqual(founders([p('a', 'b'), p('b', 'a')]), []);
+});
+
+test('children of an earlier marriage hang from the in-law alone', () => {
+  const old = (id, parent) => ({ ...p(id, parent), outside: 1 });
+  const people = [
+    p('suami'), { ...p('bekas', null, 'suami'), divorced: 1 }, p('kini', null, 'suami'),
+    p('s1', 'bekas'), p('j1', 'kini'), old('lama1', 'kini'), old('lama2', 'kini'), p('menantu', null, 'lama1'), p('cucu', 'lama1'),
+  ];
+  const { nodes, lines } = layout(people);
+  assert.equal(nodes.length, people.length);
+  const at = Object.fromEntries(nodes.map((n) => [n.person.id, n]));
+  const down = (id) => lines.find(([x, , x2, y2]) => x === at[id].x && x2 === x && y2 === at[id].y);
+  assert.deepEqual([down('lama1')[6], down('lama2')[6], down('j1')[6], down('cucu')[6]], [true, true, false, false]);
+  const [stem] = lines.filter(([x, y, x2, y2, , , outside]) => outside && x === x2 && y < y2 && y === at.kini.y + 32);
+  assert.ok(Math.abs(stem[0] - at.kini.x) < 32 && stem[0] !== at.kini.x);
+  separate(people, 'kini');
+  const parents = (id) => parentsOf(people, people.find((q) => q.id === id)).map((q) => q.id);
+  assert.deepEqual([parents('lama1'), parents('j1')], [['kini'], ['suami', 'kini']]);
+});
+
+test('earlier marriages never overlap the others, on either side', () => {
+  for (let code = 0; code < 3 ** 6; code += 1) {
+    const counts = [0, 1, 2, 3, 4, 5].map((i) => Math.floor(code / 3 ** i) % 3);
+    for (const spouses of [['a'], ['a', 'b'], ['a', 'b', 'c']]) {
+      const people = [p('h'), ...spouses.map((x) => p(x, null, 'h'))];
+      spouses.forEach((x, i) => {
+        for (let n = 0; n < counts[i]; n += 1) people.push(p(`${x}${n}`, x));
+        for (let n = 0; n < counts[i + 3]; n += 1) people.push({ ...p(`${x}lama${n}`, x), outside: 1 });
+      });
+      separate(people, `${spouses} ${counts}`);
+      assert.equal(layout(people).nodes.length, people.length);
+    }
+  }
 });
