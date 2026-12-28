@@ -1,5 +1,5 @@
 // Mesti sama dengan CACHE dalam sw.js; test/versi.test.js menyemaknya.
-export const VERSION = 'rangka-v25';
+export const VERSION = 'rangka-v26';
 
 const CHECK_MS = 5 * 60 * 1000;
 

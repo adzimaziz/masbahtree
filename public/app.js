@@ -300,9 +300,31 @@ async function saveNotice(form) {
   }
 }
 
+/** Bentuk sebenar pokok keluarga dalam saiz kecil; setiap generasi muncul dan berkelip berturut-turut. */
+function treeCard() {
+  const { width, nodes, lines } = layout(app.data.people);
+  const levelOf = (y) => Math.floor(y / ROW);
+  const levels = Math.max(...nodes.map((n) => levelOf(n.y))) + 1;
+  const dots = Array.from({ length: levels }, (_, level) => {
+    const row = nodes.filter((n) => levelOf(n.y) === level);
+    return `<g class="titik" style="--tahap:${level}">${row.map((n) => `<circle cx="${n.x}" cy="${n.y + CENTRE}" r="36"/>`).join('')}</g>`;
+  });
+  return `<button class="jemput" data-tab="pokok"><svg viewBox="0 0 ${width} ${(levels - 1) * ROW + CENTRE * 2 + 12}" aria-hidden="true">${drawLines(lines)}${dots.join('')}</svg>
+<span class="kira"><b>${app.data.people.length}</b> ahli <b>${levels}</b> generasi</span>
+<span class="buka">Tengok pokok keluarga <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span></button>`;
+}
+
+function myCard() {
+  const me = person(app.data.me);
+  return me
+    ? `<div class="card list"><button class="row" data-person="${esc(me.id)}">${face(me)}<span><b>Halaman saya</b><br>
+<span class="soft">Tengok dan kemas kini maklumat anda</span></span></button></div>`
+    : '';
+}
+
 const screens = {
   utama() {
-    const { people } = app.data;
+    const { people, notices } = app.data;
     const withPhoto = people.filter((p) => p.photo).length;
     const newest = [...people].sort((a, b) => b.created - a.created).slice(0, 3);
     const share = `<div class="card"><div class="row"><span class="accent">${icon('ahli')}</span>
@@ -318,11 +340,11 @@ const screens = {
 <button class="btn wide" data-do="add">Tambah ahli pertama</button></div>${share}${installCard()}`;
     }
     return `${hero(people)}
-${noticeCard()}<div class="card"><h3>Baru masuk</h3><div class="list" style="margin-top:8px">${newest.map(row).join('')}</div></div>
+${notices.length ? noticeCard() : ''}${treeCard()}${myCard()}${notices.length ? '' : noticeCard()}
 <div class="card"><div class="row" style="justify-content:space-between"><b class="accent">Gambar ahli</b>
 <span class="soft">${withPhoto} daripada ${people.length} ada gambar</span></div>
-<div class="segments" aria-hidden="true">${Array.from({ length: 10 }, (_, i) => `<i class="${i < Math.floor((withPhoto / people.length) * 10) ? 'on' : ''}"></i>`).join('')}</div>
-<button class="btn wide" data-tab="pokok">Tengok pokok keluarga</button></div>${share}${installCard()}`;
+<div class="segments" aria-hidden="true">${Array.from({ length: 10 }, (_, i) => `<i class="${i < Math.floor((withPhoto / people.length) * 10) ? 'on' : ''}"></i>`).join('')}</div></div>${share}${installCard()}
+<div class="card"><h3>Baru masuk</h3><div class="list" style="margin-top:8px">${newest.map(row).join('')}</div></div>`;
   },
 
   pokok() {
@@ -365,7 +387,7 @@ ${app.data.me ? '<p class="soft" style="text-align:center;margin-top:4px">Anda b
 const pinDots = () => `<div class="dots ${app.message && !app.pin ? 'salah' : ''}" role="img" aria-label="${app.pin.length} daripada ${PIN_LENGTH} digit">${Array.from({ length: PIN_LENGTH }, (_, i) => `<i class="${i < app.pin.length ? 'on' : ''} ${i === app.pin.length - 1 ? 'baru' : ''}"></i>`).join('')}</div>`;
 
 const pinScreen = () => `${hero()}<div class="card pin"><h2>Masukkan PIN</h2>
-<p class="soft" style="margin-top:6px">${linked() ? 'Lepas ini terus ke halaman anda.' : 'PIN 6 nombor? Tekan Masuk selepas taip.'}</p>
+<p class="soft" style="margin-top:6px">PIN 6 nombor? Tekan Masuk selepas taip.</p>
 ${pinDots()}
 <p role="alert" class="accent">${esc(app.message)}</p>
 <div class="keys">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 0].map((n) => `<button data-key="${n}">${n}</button>`).join('')}<button data-key="padam">Padam</button><button data-key="masuk" ${app.pin.length < SHARED_PIN ? 'disabled' : ''}>Masuk</button></div>
@@ -508,6 +530,8 @@ function followLink() {
   if (!linked() || !app.open) return;
   const [id, key] = linked();
   history.replaceState(null, '', location.pathname);
+  // PIN peribadi sentiasa mula di Utama, walaupun dimasukkan melalui link lama.
+  if (app.busy && app.data.me) return;
   const target = person(id);
   if (target && key) saveKeys({ ...app.keys, [id]: key });
   if (target) openPerson(target);
@@ -974,8 +998,6 @@ async function pressKey(key) {
     app.tab = 'utama';
     await refresh();
     scrollTo(0, 0);
-    // PIN peribadi sudah mengenal pasti pemiliknya, jadi halamannya terus dibuka.
-    if (person(app.data.me) && !sheet.open) openPerson(person(app.data.me));
   } catch (error) {
     app.message = error.message;
   }
