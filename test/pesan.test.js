@@ -35,3 +35,10 @@ test('the family introduction carries the short link and no PIN or sender name',
   assert.equal(introMessage.split(APP_LINK).length, 2);
   assert.doesNotMatch(introMessage, /workers\.dev|\d{6}|Adzim/);
 });
+
+test('only a sub-admin is told about sending PINs to siblings', () => {
+  for (const { name } of people) assert.doesNotMatch(message(name), /sub-admin/);
+  const chosen = people.map((q) => (q.name === 'UMI' ? { ...q, subadmin: 1 } : q));
+  const told = chosen.filter((q) => /sub-admin/.test(pinMessage(chosen, q, '1234 5678'))).map((q) => q.name);
+  assert.deepEqual(told, ['UMI']);
+});

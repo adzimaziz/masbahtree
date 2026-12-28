@@ -96,6 +96,34 @@ test('each PIN reaches the person, their spouse and their descendants only', asy
   }
 });
 
+test('a sub-admin can send PINs to their siblings, and only that', async () => {
+  const appoint = async (by, name, on) => (await by('PUT', `people/${id[name]}/subadmin`, { on })).status;
+  const seenBy = async (name) => names((await state(await enter(name))).people, (p) => 'pin' in p && !p.canEdit);
+  assert.deepEqual(await seenBy('UMI'), []);
+  for (const pin of [await pinFor('UMI'), secrets.ANAK_PIN, secrets.AHLI_PIN]) {
+    assert.equal(await appoint(await login(pin), 'UMI', true), 403);
+  }
+  for (const name of ['ATUK', 'AYAH', 'CUCU']) assert.equal(await appoint(admin, name, true), 400, name);
+  assert.equal(await appoint(admin, 'UMI', true), 200);
+  assert.equal(await edit(admin, 'UMI', { phone: '012' }), 200, 'saving the page keeps the role');
+  const paksuPin = await pinFor('PAKSU');
+  await pinFor('ANAK SATU');
+  const umi = await enter('UMI');
+  const { people } = await state(umi);
+  assert.deepEqual(names(people, (p) => 'pin' in p), [...UMI, 'PAKSU'].sort());
+  assert.deepEqual(names(people, (p) => p.canEdit), UMI);
+  assert.equal(await pinFor('PAKSU', umi), paksuPin);
+  assert.equal((await umi('POST', `people/${id.PAKSU}/pin`, { replace: true })).status, 403);
+  await login(paksuPin);
+  assert.equal(await edit(umi, 'PAKSU', { phone: '012' }), 403);
+  for (const name of ['AYAH', 'ANAK', 'SATU', 'CUCU', 'PAKSU', 'ATUK']) assert.deepEqual(await seenBy(name), [], name);
+  assert.equal('subadmin' in (await state(await enter('PAKSU'))).people.find((p) => p.name === 'UMI'), false);
+  assert.equal((await umi('POST', `people/${id.ATUK}/pin`, {})).status, 403);
+  assert.equal(await appoint(admin, 'UMI', false), 200);
+  assert.deepEqual(await seenBy('UMI'), []);
+  assert.equal((await umi('POST', `people/${id.PAKSU}/pin`, {})).status, 403);
+});
+
 test('PINs are shown only to the admin and up the same branch', async () => {
   for (const name of ['UMI', 'ANAK', 'PAKSU', 'SATU', 'ATUK']) await pinFor(name);
   const seen = async (call) => names((await state(call)).people, (p) => 'pin' in p);

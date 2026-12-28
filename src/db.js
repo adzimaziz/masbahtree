@@ -23,6 +23,8 @@ const ADDED_COLUMNS = {
   dead: 'INTEGER NOT NULL DEFAULT 0',
   died: 'INTEGER',
   divorced: 'INTEGER NOT NULL DEFAULT 0',
+  // Sub-admin yang dipilih oleh admin; lihat `siblings` dalam public/tree.js.
+  subadmin: 'INTEGER NOT NULL DEFAULT 0',
 };
 
 const ready = new WeakMap();
