@@ -399,12 +399,15 @@ function myCard() {
 // Tiga sebaris supaya gambar dan nama kekal besar walaupun adik-beradik ramai.
 const PER_ROW = 3;
 
+/** Orang di hujung garisan jingga: yang ditekan, atau orang yang keluarganya sedang dibuka. */
+const litPerson = () => app.pick ?? app.path.at(-1);
+
 /**
  * Seorang dalam paparan keluarga. `action` ialah nama data pada butang: `family` membuka keluarga
  * `target`, `pick` menunjukkan garisan sampai kepada orang itu, dan `person` membuka halamannya.
  */
 const someone = (p, { level, action, target = p.id, hub = false, tag = '' }) =>
-  `<button class="orang${app.pick === p.id ? ' pilih' : ''}" data-id="${esc(p.id)}" data-${action}="${esc(target)}"${hub ? ' data-hub' : ''} style="--tahap:${level}">${face(p)}<span class="badges">${badges(p)}</span>
+  `<button class="orang${litPerson() === p.id ? ' pilih' : ''}" data-id="${esc(p.id)}" data-${action}="${esc(target)}"${hub ? ' data-hub' : ''} style="--tahap:${level}">${face(p)}<span class="badges">${badges(p)}</span>
 <b${labelSize(p.name, 14)}>${esc(p.name)}</b>${tag}</button>`;
 
 function child(p, level, alone) {
@@ -433,7 +436,7 @@ function unionCard(union, hub, above) {
     ? `Anak ${parents.at(-1).name} dari perkahwinan lama`
     : parents.length === 1 && tone > 0 ? 'Ibu atau bapa belum pasti' : '';
   return `<section class="card keluarga"><svg class="garis" aria-hidden="true"></svg>${above.map(levelAbove).join('')}
-<div ${stage(union, 'terbuka')}>${couple(parents, hub, { action: 'person' })}
+<div ${stage(union, 'terbuka')}>${couple(parents, hub, { action: app.path.length ? 'pick' : 'person' })}
 ${title ? `<p class="soft">${esc(title)}</p>` : ''}${rows.length ? `<div class="anak${rows.length > 1 ? ' banyak' : ''}">${rows.map((row, i) => `<div class="baris">${row.map((p) => child(p, 1 + i * 0.4)).join('')}</div>`).join('')}</div>` : ''}</div></section>`;
 }
 
@@ -445,21 +448,23 @@ function familyView() {
   const hub = openedHub();
   const top = topOfTree(people);
   const atTop = hub === top;
-  const picked = person(app.pick);
+  const picked = person(litPerson());
   const list = unions(people, hub);
   if (!list.length) list.push({ parents: [hub], children: [], tone: 0 });
   const first = founders(people);
   const above = levelsAbove(people, hub);
   for (const { parents } of [...above, ...list]) if (parents[0] === top) parents.sort((a, b) => first.indexOf(a) - first.indexOf(b));
   // Perkahwinan orang yang dipilih diletakkan paling atas supaya garisannya bersambung dari puncak.
-  list.sort((a, b) => b.children.includes(picked) - a.children.includes(picked));
+  const isChild = list.some((u) => u.children.includes(picked));
+  const has = (u) => u.children.includes(picked) || u.parents.includes(picked);
+  list.sort((a, b) => has(b) - has(a));
   const loose = atTop ? people.filter((p) => p !== hub && !person(p.parent) && !person(p.spouse)) : [];
   return `<div class="kepala"><h2>${atTop ? 'Pokok keluarga' : `Keluarga ${esc(hub.name)}`}</h2></div>
 ${atTop ? `<p class="soft">${people.length} orang. Tekan gambar untuk buka keluarganya.</p>` : ''}
 <div class="zoom">${atTop && !picked ? '' : '<button class="btn" data-do="back"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Kembali</button>'}
 ${me ? '<button class="btn light" data-do="find-me">Cari saya</button>' : ''}
 <button class="btn light" data-do="whole">Pokok penuh</button></div>
-<div id="keluarga"${picked ? ' class="ada-pilihan"' : ''}>${list.map((union, i) => unionCard(union, hub, i ? [] : above)).join('')}
+<div id="keluarga" class="${picked ? 'ada-bar' : ''}${isChild ? ' ada-pilihan' : ''}">${list.map((union, i) => unionCard(union, hub, i ? [] : above)).join('')}
 ${loose.length ? `<section class="card keluarga"><p class="soft">Belum disambung dalam pokok</p><div class="lepas">${loose.map((p) => child(p, 1, true)).join('')}</div></section>` : ''}</div>
 ${picked ? `<div class="card" id="pilihan">${face(picked)}<span><b>${esc(picked.name)}</b><br><span class="soft">${esc(relation(picked))}</span></span><button class="btn" data-person="${esc(picked.id)}">Maklumat</button></div>` : ''}`;
 }
@@ -502,7 +507,7 @@ function drawFamily(still = false) {
       const children = next ? [next.querySelector('[data-hub]')] : [...element.querySelectorAll('.anak .orang')];
       if (b) paths.push([`M${a.x} ${a.y}H${b.x}`, `tone-${tone}${ended === undefined ? '' : ' ended'}`]);
       const chosen = next ? children[0] : element.querySelector('.orang.pilih');
-      if (chosen && parents.includes(chosen)) route.push([hub, spotOf(chosen, card)]);
+      if (chosen && parents.includes(chosen)) route.push(hub, spotOf(chosen, card));
       if (!children.length) return;
 
       // Titik mula: tengah pasangan, bawah nama ibu atau bapa tunggal, atau sisi menantu untuk perkahwinan lama.
@@ -531,9 +536,11 @@ function drawFamily(still = false) {
       if (!goal) return;
       const down = levelOf(goal);
       const turn = down === rows[0] ? [] : [{ x: RAIL, y: rows[0] }, { x: RAIL, y: down }];
-      route.push([hub, ...start, { x, y: rows[0] }, ...turn, { x: goal.x, y: down }, { x: goal.x, y: goal.y }]);
+      // Ibu atau bapa tunggal: garisan bersambung semula di bawah namanya, bukan melintasi nama itu.
+      const from = b ? [hub, ...start] : [{ ...start[0], jump: true }];
+      route.push(...from, { x, y: rows[0] }, ...turn, { x: goal.x, y: down }, { x: goal.x, y: goal.y });
     });
-    const line = route.flat().map((p, i) => `${i ? 'L' : 'M'}${p.x} ${p.y}`).join('');
+    const line = route.map((p, i) => `${i && !p.jump ? 'L' : 'M'}${p.x} ${p.y}`).join('');
     const shown = card.querySelector('.orang.pilih') && line;
     svg.innerHTML = paths.map(([d, style]) => `<path class="${style}" d="${d}"/>`).join('') + (shown ? `<path class="laluan" pathLength="1" d="${line}"/>` : '');
   }
@@ -1423,7 +1430,7 @@ function facesNow() {
 function showOpened() {
   scrollTo(0, 0);
   const opened = $('#keluarga .terbuka');
-  const picked = $('#keluarga .orang.pilih');
+  const picked = app.pick && $('#keluarga .orang.pilih');
   if (!opened || (!picked && !$('#keluarga .kecil'))) return;
   const floor = ($('#pilihan') ?? nav).getBoundingClientRect().top - ($('#pilihan') ? 12 : 40);
   const over = (picked ?? opened).getBoundingClientRect().bottom - floor;
@@ -1466,7 +1473,9 @@ function openFamily(id) {
 
 /** Tunjuk garisan dari puncak pokok sampai kepada seseorang. Tekan sekali lagi untuk halamannya. */
 function pickPerson(id) {
-  if (app.pick === id) return openPerson(person(id));
+  if (litPerson() === id) return openPerson(person(id));
+  // Orang yang keluarganya dibuka sudah ada garisan sebelum orang lain dipilih.
+  if (app.path.at(-1) === id) return history.back();
   stepInto(app.path, { pick: id, replace: Boolean(app.pick) });
   redrawFamily();
 }
@@ -1478,7 +1487,7 @@ async function showInTree(id) {
   app.tab = 'pokok';
   const path = pathTo(app.data.people, person(id));
   path.forEach((_, i) => stepInto(path.slice(0, i + 1)));
-  stepInto(path, { pick: id });
+  if (path.at(-1) !== id) stepInto(path, { pick: id });
   redrawFamily();
 }
 
