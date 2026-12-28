@@ -482,7 +482,8 @@ const GAP = 13;
 
 /**
  * Lukis garisan setiap kad mengikut kedudukan sebenar gambar, dan garisan jingga dari puncak pokok
- * sampai kepada orang yang dipilih. `still`: lukisan semula, jadi animasinya tidak diulang.
+ * sampai kepada orang yang dipilih. Ia bermula daripada kedua-dua generasi pertama, kemudian
+ * mengikut keturunan mereka sahaja dan bukan menantu. `still`: lukisan semula, jadi animasinya tidak diulang.
  */
 function drawFamily(still = false) {
   for (const card of document.querySelectorAll('#keluarga .keluarga')) {
@@ -491,6 +492,7 @@ function drawFamily(still = false) {
     svg.classList.toggle('tenang', still);
     const paths = [];
     const route = [];
+    let partner = '';
     const stages = [...card.querySelectorAll('.tahap')];
     const heightOf = (e) => {
       let y = 0;
@@ -534,6 +536,7 @@ function drawFamily(still = false) {
 
       const goal = kids.find((k) => k.node === chosen);
       if (!goal) return;
+      if (i === 0 && next && b && !side) partner = `M${hub === a ? b.x : a.x} ${a.y}H${x}`;
       const down = levelOf(goal);
       const turn = down === rows[0] ? [] : [{ x: RAIL, y: rows[0] }, { x: RAIL, y: down }];
       // Ibu atau bapa tunggal: garisan bersambung semula di bawah namanya, bukan melintasi nama itu.
@@ -542,7 +545,7 @@ function drawFamily(still = false) {
     });
     const line = route.map((p, i) => `${i && !p.jump ? 'L' : 'M'}${p.x} ${p.y}`).join('');
     const shown = card.querySelector('.orang.pilih') && line;
-    svg.innerHTML = paths.map(([d, style]) => `<path class="${style}" d="${d}"/>`).join('') + (shown ? `<path class="laluan" pathLength="1" d="${line}"/>` : '');
+    svg.innerHTML = paths.map(([d, style]) => `<path class="${style}" d="${d}"/>`).join('') + (shown ? `${partner && `<path class="laluan punca" pathLength="1" d="${partner}"/>`}<path class="laluan" pathLength="1" d="${line}"/>` : '');
   }
 }
 
