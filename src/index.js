@@ -194,6 +194,8 @@ async function state(env, me) {
       item.canDelete &&= mine.has(p.id) && p.id !== me.person;
       // `pin` hanya wujud untuk orang yang berhak melihatnya; null bermaksud belum dicipta.
       if (visible.has(p.id)) item.pin = pinOf.get(p.id) ?? null;
+      // PIN kongsi anak-anak hanya diberitahu bahawa PIN sudah ada, kerana link berkunci tidak lagi terpakai.
+      else if (me.role === 'anak') item.hasPin = pinOf.has(p.id);
       return item;
     }),
     album: album.results.map((p) => view(p, me, 'album')),
@@ -227,6 +229,8 @@ async function addPerson(request, env, me) {
       Date.now(),
     );
   await env.DB.batch([insert, ...keepFirstMarriage(env, people, value.spouse)]);
+  // Ahli sudah disimpan; jika PIN gagal dicipta, butang Cipta PIN masih ada di halamannya.
+  if (!value.dead) await issuePin(env, id, false).catch(console.error);
   return json({ id }, 201);
 }
 

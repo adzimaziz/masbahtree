@@ -350,7 +350,7 @@ const linked = () => (location.hash.startsWith(LINK) ? location.hash.slice(LINK.
 /** Admin dan anak-anak menghantar link berkunci; ahli hanya boleh kongsi link untuk tengok. */
 const linkKeys = new Map();
 function fetchKey(id) {
-  if (app.data.me || !can('rename') || person(id)?.pin) return Promise.resolve(null);
+  if (app.data.me || !can('rename') || person(id)?.pin || person(id)?.hasPin) return Promise.resolve(null);
   if (!linkKeys.has(id)) {
     const job = api('GET', `people/${id}/link`).then(({ key }) => key);
     job.catch(() => linkKeys.delete(id));
@@ -724,8 +724,14 @@ function openAdded({ id }) {
   app.redraw = () => openAdded(p);
   if (p.pin !== undefined) {
     openSheet(`<h2 id="sheet-title">${esc(p.name)} ditambah</h2>
-<p class="soft" style="margin-top:8px">Cipta PIN dan hantar kepada orangnya. Dengan PIN itu, dia boleh urus halaman sendiri, pasangan dan keturunannya sahaja.</p>
+<p class="soft" style="margin-top:8px">${p.pin ? 'PIN dia sudah siap. Tekan Hantar untuk beri kepadanya.' : 'PIN belum siap. Tekan Cipta PIN.'} Dengan PIN itu, dia boleh urus halaman sendiri, pasangan dan keturunannya sahaja.</p>
 ${pinField(p)}<div class="actions"><button class="btn light" data-do="close">Siap</button></div>`);
+    return;
+  }
+  if (p.hasPin) {
+    openSheet(`<h2 id="sheet-title">${esc(p.name)} ditambah</h2>
+<p class="soft" style="margin-top:8px">PIN dia sudah siap. Admin, atau ibu bapanya yang ada PIN sendiri, boleh hantar dari Senarai PIN.</p>
+<div class="actions"><button class="btn light" data-do="close">Siap</button></div>`);
     return;
   }
   fetchKey(p.id).catch(() => {});

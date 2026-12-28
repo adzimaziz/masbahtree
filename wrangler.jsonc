@@ -3,6 +3,9 @@
   "name": "masbahtree",
   "main": "src/index.js",
   "compatibility_date": "2026-12-01",
+  // Kekal walaupun domain sendiri ditambah, supaya link lama yang sudah dihantar terus berfungsi.
+  // Domain sendiri diurus dalam dashboard; deploy tidak menyentuh domain yang tiada di sini.
+  "workers_dev": true,
   "assets": { "directory": "./public" },
   // Tiada database_id: Cloudflare cipta pangkalan data semasa deploy pertama.
   "d1_databases": [{ "binding": "DB", "database_name": "masbahtree" }],
