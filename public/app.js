@@ -3,11 +3,12 @@ import { glaze } from './glass.js';
 import { APP_LINK, introMessage, pinMessage } from './pesan.js';
 import { cropper, shrink } from './photo.js';
 import { below, CENTRE, family, firstChildren, founders, layout, parentsOf, ROW } from './tree.js';
+import { watchVersion } from './versi.js';
 
 // PIN kongsi 6 digit, PIN peribadi 8 digit.
 const SHARED_PIN = 6;
 const PIN_LENGTH = 8;
-const EMPTY = { role: null, can: [], me: null, people: [], album: [] };
+const EMPTY = { role: null, can: [], me: null, people: [], album: [], notices: [] };
 const LEVELS = { admin: 'Admin', anak: 'Anak-anak', ahli: 'Ahli keluarga (tengok sahaja)', tetamu: 'Tetamu (tengok sahaja)' };
 const $ = (selector) => document.querySelector(selector);
 const view = $('#view');
@@ -31,6 +32,8 @@ const app = {
   // Lukis semula helaian yang menunjukkan PIN selepas PIN dicipta atau ditukar.
   redraw: null,
   installPrompt: null,
+  // Tawaran memasang keluar sekali sahaja setiap kali apps dibuka.
+  offered: false,
   // Kunci link yang pernah dibuka di phone ini: { idAhli: kunci }.
   keys: loadKeys(),
 };
@@ -83,7 +86,7 @@ async function api(method, path, body, key) {
 
 async function refresh() {
   try {
-    app.data = await api('GET', 'state');
+    app.data = { ...EMPTY, ...(await api('GET', 'state')) };
     app.open = true;
     // Setiap kali apps dibuka, tetamu melihat skrin PIN semula. Ahli yang tertekan butang tetamu
     // tidak terperangkap apabila dia membuka link bersama PIN sendiri.
@@ -184,17 +187,117 @@ function labelSize(name) {
 
 const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 
+// iPad memperkenalkan dirinya sebagai Mac, jadi kenal pasti melalui skrin sentuhnya.
+const onApple = () =>
+  /iPhone|iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+const APPLE_STEPS = 'Tekan butang Kongsi (Share) di pelayar, kemudian “Add to Home Screen”. Jika butang itu tak nampak, tekan ⋯ dahulu.';
+
 function installCard() {
   if (standalone()) return '';
   if (app.installPrompt) {
     return `<div class="card"><h3>Letak di skrin phone</h3>
 <button class="btn wide" data-do="install" style="margin-top:12px">Pasang apps</button></div>`;
   }
-  if (/iPhone|iPad/.test(navigator.userAgent)) {
+  if (onApple()) {
     return `<div class="card"><h3>Letak di skrin phone</h3>
-<p class="soft" style="margin-top:6px">Dalam Safari, tekan butang Share, kemudian “Add to Home Screen”.</p></div>`;
+<p class="soft" style="margin-top:6px">${APPLE_STEPS}</p></div>`;
   }
   return '';
+}
+
+const SNOOZE = 'pasang-nanti';
+const SNOOZE_MS = 14 * 24 * 60 * 60 * 1000;
+
+function snoozed() {
+  try {
+    return Date.now() - Number(localStorage.getItem(SNOOZE)) < SNOOZE_MS;
+  } catch {
+    return false;
+  }
+}
+
+function snooze() {
+  try {
+    localStorage.setItem(SNOOZE, Date.now());
+  } catch {
+    // Tanpa storan, tawaran keluar semula pada lawatan seterusnya.
+  }
+}
+
+let offerTimer;
+
+/** Tawarkan pemasangan di Utama, selepas animasi skrin selesai dan tiada helaian lain terbuka. */
+function offerInstall() {
+  clearTimeout(offerTimer);
+  offerTimer = setTimeout(() => {
+    if (app.offered || !onHome() || photoBox.open || !$('#baru').hidden) return;
+    if (standalone() || snoozed() || !(app.installPrompt || onApple())) return;
+    app.offered = true;
+    snooze();
+    openSheet(`<div class="portrait"><img class="logo" src="/icons/icon-192.png" alt=""><h2 id="sheet-title">Pasang apps ini</h2></div>
+<p style="margin-top:14px">Buka terus dari skrin phone, tak perlu cari link lagi.</p>
+${app.installPrompt ? '' : `<p style="margin-top:10px">${APPLE_STEPS}</p>`}
+<p class="soft" style="margin-top:10px">Kalau apps minta PIN selepas dipasang, masukkan PIN yang sama.</p>
+<div class="actions"><button class="btn light" data-do="close">${app.installPrompt ? 'Nanti' : 'Tutup'}</button>${app.installPrompt ? '<button class="btn" data-do="install">Pasang</button>' : ''}</div>`);
+  }, 2000);
+}
+
+/* ---------- Pengumuman ---------- */
+
+const NOTICES_HOME = 2;
+const dateOf = (time) => new Date(time).toLocaleDateString('ms-MY', { day: 'numeric', month: 'long', year: 'numeric' });
+
+/** Alamat web dalam mesej boleh ditekan, contohnya lokasi kenduri. Teks sudah selamat sebelum link dicari. */
+const withLinks = (text) =>
+  esc(text).replace(/https?:\/\/(?:(?!&#(?:34|39|60|62);)\S)*[^\s.,;:!?)]/g, (url) => `<a href="${url}" target="_blank" rel="noopener">${url}</a>`);
+
+const noticeItem = (n) => `<article class="notice"><b>${esc(n.title)}</b>
+${n.text ? `<p>${withLinks(n.text)}</p>` : ''}
+<div class="row"><span class="soft">${dateOf(n.created)}${can('announce') && n.guests ? ', tetamu boleh baca' : ''}</span>
+${can('announce') ? `<button class="btn light" data-do="edit-notice" data-id="${esc(n.id)}">Ubah</button>` : ''}</div></article>`;
+
+function noticeCard() {
+  const { notices } = app.data;
+  if (!notices.length && !can('announce')) return '';
+  return `<div class="card"><h3>Pengumuman</h3>
+${notices.slice(0, NOTICES_HOME).map(noticeItem).join('') || '<p class="soft" style="margin-top:6px">Tulis berita keluarga di sini, contohnya kenduri atau raya.</p>'}
+${notices.length > NOTICES_HOME ? `<button class="btn light wide" data-do="all-notices" style="margin-top:12px">Semua pengumuman (${notices.length})</button>` : ''}
+${can('announce') ? '<button class="btn wide" data-do="edit-notice" style="margin-top:12px">Tulis pengumuman</button>' : ''}</div>`;
+}
+
+function openNotices() {
+  openSheet(`<h2 id="sheet-title">Pengumuman</h2>${app.data.notices.map(noticeItem).join('')}
+<div class="actions"><button class="btn light" data-do="close">Tutup</button></div>`);
+}
+
+function openNoticeForm({ dataset }) {
+  const n = app.data.notices.find((item) => item.id === dataset.id);
+  openSheet(`<form id="notice-form" data-id="${esc(n?.id)}"><h2 id="sheet-title">${n ? 'Ubah pengumuman' : 'Tulis pengumuman'}</h2>
+<label for="notice-title">Tajuk<input id="notice-title" required maxlength="80" autocomplete="off" value="${esc(n?.title)}"></label>
+<label for="notice-text">Mesej (tak wajib)<textarea id="notice-text" rows="5" maxlength="1000">${esc(n?.text)}</textarea></label>
+<label for="notice-guests">Siapa boleh baca<select id="notice-guests">${option('', 'Ahli yang ada PIN sahaja', !n?.guests)}${option('1', 'Semua, termasuk tetamu', n?.guests)}</select></label>
+<div class="actions"><button type="button" class="btn light" data-do="close">Batal</button><button class="btn">${n ? 'Simpan' : 'Umumkan'}</button></div>
+${n ? `<button type="button" class="quiet" data-do="delete-notice" data-id="${esc(n.id)}">Buang pengumuman ini</button>` : ''}</form>`);
+  sheet.scrollTop = 0;
+}
+
+async function saveNotice(form) {
+  const { id } = form.dataset;
+  const save = form.querySelector('.actions .btn:last-child');
+  save.disabled = true;
+  try {
+    await api(id ? 'PUT' : 'POST', id ? `notices/${id}` : 'notices', {
+      title: $('#notice-title').value,
+      text: $('#notice-text').value,
+      guests: Boolean($('#notice-guests').value),
+    });
+    closeSheet();
+    await refresh();
+    toast(id ? 'Pengumuman disimpan' : 'Pengumuman sudah keluar di Utama');
+  } catch (error) {
+    save.disabled = false;
+    report(error);
+  }
 }
 
 const screens = {
@@ -215,7 +318,7 @@ const screens = {
 <button class="btn wide" data-do="add">Tambah ahli pertama</button></div>${share}${installCard()}`;
     }
     return `${hero(people)}
-<div class="card"><h3>Baru masuk</h3><div class="list" style="margin-top:8px">${newest.map(row).join('')}</div></div>
+${noticeCard()}<div class="card"><h3>Baru masuk</h3><div class="list" style="margin-top:8px">${newest.map(row).join('')}</div></div>
 <div class="card"><div class="row" style="justify-content:space-between"><b class="accent">Gambar ahli</b>
 <span class="soft">${withPhoto} daripada ${people.length} ada gambar</span></div>
 <div class="segments" aria-hidden="true">${Array.from({ length: 10 }, (_, i) => `<i class="${i < Math.floor((withPhoto / people.length) * 10) ? 'on' : ''}"></i>`).join('')}</div>
@@ -332,6 +435,7 @@ function render() {
         : `<button class="add" data-do="find"><b>${icon('cari')}</b>Cari</button>`
       : `<button data-tab="${id}" ${app.tab === id ? 'aria-current="page"' : ''}>${icon(id)}${label}</button>`,
   ).join('');
+  if (onHome()) offerInstall();
   sizeTree();
   if (scroll && $('#tree')) [$('#tree').scrollLeft, $('#tree').scrollTop] = scroll;
   glaze();
@@ -829,6 +933,32 @@ async function uploadAlbum(files) {
   else toast(`${done} gambar ditambah`);
 }
 
+/* ---------- Versi baru ---------- */
+
+const RESUME = 'selepas-kemas-kini';
+
+/** Buka semula apps di skrin yang sama. Borang yang terbuka menutup bar ini, jadi isinya tidak hilang. */
+function updateApp() {
+  if (app.busy) return toast('Tunggu sekejap, kerja tadi belum siap.');
+  try {
+    sessionStorage.setItem(RESUME, JSON.stringify({ tab: app.tab, guest: app.guest }));
+  } catch {
+    // Tanpa storan, apps dibuka semula di Utama.
+  }
+  location.reload();
+}
+
+function resume() {
+  try {
+    const { tab, guest } = JSON.parse(sessionStorage.getItem(RESUME)) ?? {};
+    sessionStorage.removeItem(RESUME);
+    if (Object.hasOwn(screens, tab ?? '')) app.tab = tab;
+    app.guest = guest === true;
+  } catch {
+    // Mula seperti biasa.
+  }
+}
+
 /* ---------- Tindakan ---------- */
 
 async function pressKey(key) {
@@ -900,12 +1030,17 @@ const actions = {
   'close-photo': () => photoBox.close(),
   'delete-person': (button) => confirmDelete(button, `people/${app.form.id}`, `${app.form.name} dibuang`),
   'delete-photo': (button) => confirmDelete(button, `album/${button.dataset.id}`, 'Gambar dibuang'),
+  'delete-notice': (button) => confirmDelete(button, `notices/${button.dataset.id}`, 'Pengumuman dibuang'),
+  'edit-notice': openNoticeForm,
+  'all-notices': openNotices,
+  update: updateApp,
   share: () => shareLink('Keluarga Masbah', introMessage, undefined, 'Mesej dan link disalin'),
   'share-person': (button) => sharePerson(button.dataset.id ?? app.form.id),
   async install() {
     const prompt = app.installPrompt;
     app.installPrompt = null;
-    await prompt.prompt();
+    closeSheet();
+    await prompt?.prompt();
     render();
   },
   async guest() {
@@ -1164,6 +1299,7 @@ document.addEventListener('change', ({ target }) => {
 document.addEventListener('submit', (event) => {
   event.preventDefault();
   if (event.target.id === 'person-form') savePerson();
+  if (event.target.id === 'notice-form') saveNotice(event.target);
 });
 
 photoBox.addEventListener('close', () => {
@@ -1180,11 +1316,17 @@ sheet.addEventListener('close', () => {
   if (app.form?.preview) URL.revokeObjectURL(app.form.preview);
   app.form = null;
   document.body.append($('#toast'));
+  if (onHome()) offerInstall();
 });
 
 addEventListener('beforeinstallprompt', (event) => {
   event.preventDefault();
   app.installPrompt = event;
+  if (app.open && app.tab === 'utama') render();
+});
+
+addEventListener('appinstalled', () => {
+  app.installPrompt = null;
   if (app.open && app.tab === 'utama') render();
 });
 
@@ -1194,5 +1336,6 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && app.open && !sheet.open && !app.busy && app.tab !== 'ahli') refresh();
 });
 
-navigator.serviceWorker?.register('/sw.js').catch(console.error);
+resume();
+watchVersion(() => ($('#baru').hidden = false)).catch(console.error);
 refresh();

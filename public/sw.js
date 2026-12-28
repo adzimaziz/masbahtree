@@ -1,5 +1,5 @@
 // Simpan rangka apps sahaja. Nama dan gambar keluarga tidak pernah masuk ke cache ini.
-const CACHE = 'rangka-v24';
+const CACHE = 'rangka-v25';
 const SHELL = [
   '/',
   '/style.css',
@@ -11,6 +11,7 @@ const SHELL = [
   '/giliran.js',
   '/pesan.js',
   '/tree.js',
+  '/versi.js',
   '/manifest.webmanifest',
   '/icons/icon-192.png',
   '/fonts/el-messiri-latin-600-normal.woff2',
@@ -27,7 +28,10 @@ self.addEventListener('activate', (event) => {
     caches
       .keys()
       .then((keys) => Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key))))
-      .then(() => self.clients.claim()),
+      .then(() => self.clients.claim())
+      .then(() => self.clients.matchAll({ type: 'window' }))
+      // Halaman yang masih menggunakan kod lama akan menawarkan "Kemas kini"; lihat versi.js.
+      .then((pages) => pages.forEach((page) => page.postMessage({ version: CACHE }))),
   );
 });
 

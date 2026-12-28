@@ -8,6 +8,7 @@ const MAX_PHOTO = 1_000_000;
 const MAX_JSON = 10_000;
 const MAX_PEOPLE = 2000;
 const MAX_ALBUM = 1000;
+const MAX_NOTICES = 100;
 
 // Kebenaran minimum bagi setiap laluan. Pemilikan disemak dalam laluan itu sendiri.
 const NEEDS = {
@@ -19,6 +20,9 @@ const NEEDS = {
   'POST people/:id/pin': 'rename',
   'PUT people/:id/subadmin': 'deleteAny',
   'PUT settings/:id': 'deleteAny',
+  'POST notices': 'announce',
+  'PUT notices/:id': 'announce',
+  'DELETE notices/:id': 'announce',
   'POST album': 'album',
   'DELETE album/:id': 'album',
 };
@@ -94,6 +98,12 @@ async function api(request, env, url) {
       return setSubadmin(request, env, id);
     case 'PUT settings/:id':
       return saveSetting(request, env, id);
+    case 'POST notices':
+      return addNotice(request, env);
+    case 'PUT notices/:id':
+      return editNotice(request, env, id);
+    case 'DELETE notices/:id':
+      return removeNotice(env, id);
     case 'POST album':
       return addToAlbum(request, env, me);
     case 'DELETE album/:id':
@@ -203,11 +213,12 @@ const guestView = ({ id, name, born, dead, died, parent, spouse, divorced, photo
 });
 
 async function state(env, me) {
-  const [people, pins, closed, album] = await Promise.all([
+  const [people, pins, closed, album, notices] = await Promise.all([
     allPeople(env),
     env.DB.prepare('SELECT person, pin FROM pins').all(),
     anakClosed(env),
     env.DB.prepare(`SELECT id, owner, created FROM photos WHERE kind = 'album' ORDER BY created DESC, id`).all(),
+    env.DB.prepare(`SELECT id, title, text, guests, created FROM notices ORDER BY created DESC, id`).all(),
   ]);
   if (me.role === GUEST) {
     return json({
@@ -215,6 +226,7 @@ async function state(env, me) {
       can: [],
       me: null,
       people: people.map(guestView),
+      notices: notices.results.filter((n) => n.guests),
       album: album.results.map((p) => view(p, me, 'album')),
     });
   }
@@ -237,6 +249,7 @@ async function state(env, me) {
       else if (me.role === 'anak') item.hasPin = pinOf.has(p.id);
       return item;
     }),
+    notices: notices.results,
     album: album.results.map((p) => view(p, me, 'album')),
   });
 }
@@ -381,6 +394,43 @@ async function setPortrait(request, env, me, personId, linked) {
     env.DB.prepare('UPDATE people SET photo = ? WHERE id = ?').bind(id, personId),
   ]);
   return json({ id }, 201);
+}
+
+/** @returns {{title: string, text: string, guests: number} | null} */
+function checkNotice(input) {
+  const { title, text = '', guests = false } = input ?? {};
+  if (typeof title !== 'string' || typeof text !== 'string' || typeof guests !== 'boolean') return null;
+  const value = { title: title.trim(), text: text.trim(), guests: guests ? 1 : 0 };
+  return value.title && value.title.length <= 80 && value.text.length <= 1000 ? value : null;
+}
+
+const BAD_NOTICE = 'Tulis tajuk dahulu. Tajuk maksimum 80 huruf dan mesej 1000 huruf.';
+const LOST_NOTICE = 'Pengumuman ini sudah dibuang.';
+
+async function addNotice(request, env) {
+  const value = checkNotice(await body(request));
+  if (!value) return fail(BAD_NOTICE, 400);
+  const count = await env.DB.prepare('SELECT COUNT(*) AS n FROM notices').first('n');
+  if (count >= MAX_NOTICES) return fail('Pengumuman sudah penuh. Buang yang lama dahulu.', 409);
+  const id = crypto.randomUUID();
+  await env.DB.prepare('INSERT INTO notices (id, title, text, guests, created) VALUES (?, ?, ?, ?, ?)')
+    .bind(id, value.title, value.text, value.guests, Date.now())
+    .run();
+  return json({ id }, 201);
+}
+
+async function editNotice(request, env, id) {
+  const value = checkNotice(await body(request));
+  if (!value) return fail(BAD_NOTICE, 400);
+  const { meta } = await env.DB.prepare('UPDATE notices SET title = ?, text = ?, guests = ? WHERE id = ?')
+    .bind(value.title, value.text, value.guests, id)
+    .run();
+  return meta.changes ? json({ id }) : fail(LOST_NOTICE, 404);
+}
+
+async function removeNotice(env, id) {
+  await env.DB.prepare('DELETE FROM notices WHERE id = ?').bind(id).run();
+  return json({ ok: true });
 }
 
 async function addToAlbum(request, env, me) {

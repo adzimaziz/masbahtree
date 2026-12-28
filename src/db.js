@@ -12,6 +12,10 @@ const SCHEMA = [
     owner TEXT NOT NULL, created INTEGER NOT NULL)`,
   // PIN peribadi. Jadual berasingan supaya PIN tidak pernah terbawa bersama maklumat ahli.
   `CREATE TABLE IF NOT EXISTS pins (person TEXT PRIMARY KEY, pin TEXT NOT NULL UNIQUE, created INTEGER NOT NULL)`,
+  // `guests`: tetamu masuk tanpa PIN, jadi admin memilih pengumuman yang mereka boleh baca.
+  `CREATE TABLE IF NOT EXISTS notices (
+    id TEXT PRIMARY KEY, title TEXT NOT NULL, text TEXT NOT NULL,
+    guests INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL)`,
 ];
 
 // Lajur yang ditambah selepas apps mula digunakan. Tambah di hujung sahaja; data lama kekal.

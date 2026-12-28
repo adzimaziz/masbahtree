@@ -263,3 +263,32 @@ test('IPv6 visitors are counted per /64', () => {
   assert.notEqual(visitorKey('2001:db8:1:2::1'), visitorKey('2001:db8:1:3::1'));
   assert.equal(visitorKey('203.0.113.1'), '203.0.113.1');
 });
+
+test('only the admin writes announcements, and chooses which ones guests read', async () => {
+  const admin = await member(ADMIN);
+  const guest = client();
+  assert.equal((await guest('POST', 'login', { guest: true })).status, 200);
+  const notice = { title: ' Kenduri ', text: 'Sabtu\n10 pagi' };
+  for (const call of [await member(), await member(AHLI), guest]) {
+    assert.equal((await call('POST', 'notices', notice)).status, 403);
+  }
+  for (const bad of [{}, { title: '  ' }, { title: 'A'.repeat(81) }, { title: 'A', text: 'b'.repeat(1001) }, { title: 'A', guests: 1 }]) {
+    assert.equal((await admin('POST', 'notices', bad)).status, 400);
+  }
+  const { status, data } = await admin('POST', 'notices', notice);
+  assert.equal(status, 201);
+  const read = async (call) => (await call('GET', 'state')).data.notices.map(({ title, text }) => [title, text]);
+  assert.deepEqual(await read(await member(AHLI)), [['Kenduri', 'Sabtu\n10 pagi']]);
+  assert.deepEqual(await read(guest), []);
+
+  const path = `notices/${data.id}`;
+  for (const call of [await member(), guest]) {
+    assert.equal((await call('PUT', path, notice)).status, 403);
+    assert.equal((await call('DELETE', path)).status, 403);
+  }
+  assert.equal((await admin('PUT', path, { title: 'Raya', guests: true })).status, 200);
+  assert.deepEqual(await read(guest), [['Raya', '']]);
+  assert.equal((await admin('DELETE', path)).status, 200);
+  assert.deepEqual(await read(guest), []);
+  assert.equal((await admin('PUT', path, notice)).status, 404);
+});
