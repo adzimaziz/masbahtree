@@ -46,6 +46,10 @@ Admin boleh menjadikan mana-mana anak generasi pertama **sub-admin** dari halama
 - Menukar PIN menamatkan sesi lama. PIN disimpan dalam D1 supaya boleh ditunjukkan semula.
 - Selepas semua anak ada PIN sendiri, admin boleh tekan **Tutup PIN kongsi** untuk mematikan `ANAK_PIN`. Ia boleh dibuka semula.
 
+### Pengumuman
+
+Admin menulis pengumuman di **Utama**. Semua ahli yang ada PIN boleh membacanya. Tetamu masuk tanpa PIN, jadi mereka hanya nampak pengumuman yang admin buka kepada semua.
+
 ### Link lama
 
 Dengan `ANAK_PIN`, buka seorang ahli dan tekan **Hantar link halaman ini**. Link ini terpakai sehingga orang itu mendapat PIN peribadi. Penerima masukkan `AHLI_PIN`, kemudian boleh ubah nama, gambar, no telefon, alamat dan nota pada halaman itu sahaja. Link itu ditandatangani oleh server, jadi tidak boleh direka untuk orang lain. Sesiapa yang dapat link itu dan ada PIN boleh mengubah halaman tersebut.
@@ -73,3 +77,5 @@ npm test
 `src/` ialah Worker (API dan PIN), `public/` ialah apps tanpa langkah build. Jadual D1 dicipta sendiri pada permintaan pertama.
 
 Fon El Messiri dan Figtree dilesenkan di bawah SIL Open Font License; lihat `public/fonts/`.
+
+Setiap kali fail dalam `public/` berubah, naikkan versi dalam `public/sw.js` dan `public/versi.js` serentak. Apps yang sedang terbuka kemudian menunjukkan bar **Kemas kini**.

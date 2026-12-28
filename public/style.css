@@ -921,3 +921,53 @@ dialog::backdrop {
     }
   }
 }
+
+.notice {
+  padding: 12px 0;
+  border-top: 1px solid #0001;
+  overflow-wrap: anywhere;
+}
+h3 + .notice {
+  border: 0;
+}
+.notice p {
+  margin-top: 4px;
+  white-space: pre-line;
+}
+.notice .row {
+  justify-content: space-between;
+  margin-top: 6px;
+}
+.notice .btn {
+  flex: none;
+}
+.notice a {
+  color: var(--deep);
+}
+.logo {
+  width: 64px;
+  height: 64px;
+  border-radius: 16px;
+  box-shadow: var(--lift);
+}
+#baru {
+  position: fixed;
+  z-index: 8;
+  top: calc(12px + env(safe-area-inset-top));
+  left: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  width: min(452px, calc(100% - 24px));
+  padding: 8px 8px 8px 20px;
+  border-radius: 30px;
+  background: linear-gradient(180deg, #ffffff33, transparent 50%), #0b2b48eb;
+  box-shadow: inset 0 0 0 1px #ffffff40, var(--lift);
+  color: #fff;
+  font-weight: 600;
+  transform: translateX(-50%);
+}
+#baru[hidden] {
+  display: none;
+}
