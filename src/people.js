@@ -61,3 +61,34 @@ export function descendants(people, id) {
   } while (found.size > size);
   return found;
 }
+
+/**
+ * Ahli yang boleh diurus dengan PIN peribadi `id`: dirinya, pasangannya dan keturunan mereka.
+ * Menantu mendapat anak daripada perkahwinannya sahaja, bukan anak pasangannya dengan orang lain,
+ * dan bekas pasangan tidak lagi mengurus halaman satu sama lain dari pihak menantu.
+ */
+export function branch(people, id) {
+  const me = people.find((p) => p.id === id);
+  if (!me) return new Set();
+  if (!me.spouse) return descendants(people, id);
+  const only = people.filter((p) => p.spouse === me.spouse).length === 1;
+  const found = new Set(me.divorced ? [id] : [id, me.spouse]);
+  for (const child of people) {
+    if (child.parent !== id && !(only && child.parent === me.spouse)) continue;
+    for (const below of descendants(people, child.id)) found.add(below);
+  }
+  return found;
+}
+
+/**
+ * Ahli yang PIN-nya boleh dilihat atau dicipta oleh `id`. Membaca PIN seseorang tidak boleh memberi
+ * akses yang lebih luas daripada akses sendiri, jadi menantu tidak melihat PIN pasangannya jika
+ * pasangan itu ada keluarga lain. PIN bekas pasangan pula urusan admin.
+ */
+export function pinBranch(people, id) {
+  const mine = branch(people, id);
+  const { spouse } = people.find((p) => p.id === id) ?? {};
+  if (spouse && ![...descendants(people, spouse)].every((q) => mine.has(q))) mine.delete(spouse);
+  for (const p of people) if (p.id !== id && p.spouse && p.divorced) mine.delete(p.id);
+  return mine;
+}

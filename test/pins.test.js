@@ -1,0 +1,259 @@
+import assert from 'node:assert/strict';
+import { after, before, beforeEach, test } from 'node:test';
+import { createTestHarness } from 'wrangler';
+import { branch, pinBranch } from '../src/people.js';
+
+const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
+const secrets = { ADMIN_PIN: '135791', ANAK_PIN: '246810', AHLI_PIN: '864209' };
+const server = createTestHarness({ workers: [{ configPath: './wrangler.jsonc', secrets }] });
+let origin;
+let admin;
+let id;
+
+function client() {
+  let cookie = '';
+  return async (method, path, data, headers = {}) => {
+    const raw = data instanceof Uint8Array;
+    const res = await server.fetch(`/api/${path}`, {
+      method,
+      headers: { Origin: origin, Cookie: cookie, ...headers },
+      body: data === undefined ? undefined : raw ? data : JSON.stringify(data),
+    });
+    const set = res.headers.get('set-cookie');
+    if (set) cookie = set.split(';')[0];
+    return { status: res.status, data: await res.json() };
+  };
+}
+async function login(pin) {
+  const call = client();
+  assert.equal((await call('POST', 'login', { pin })).status, 200);
+  return call;
+}
+const state = async (call) => (await call('GET', 'state')).data;
+const names = (people, test) => people.filter(test).map((p) => p.name).sort();
+const pinFor = async (name, by = admin) => {
+  const res = await by('POST', `people/${id[name]}/pin`, {});
+  assert.equal(res.status, 200, name);
+  return res.data.pin;
+};
+const enter = async (name) => login(await pinFor(name));
+/** Hantar semula rekod sedia ada dengan sedikit perubahan, seperti yang dibuat oleh borang. */
+async function edit(call, name, change) {
+  const p = (await state(admin)).people.find((q) => q.id === id[name]);
+  return (await call('PUT', `people/${p.id}`, { ...p, ...change })).status;
+}
+
+before(async () => {
+  origin = (await server.listen()).url.origin;
+});
+after(() => server.close());
+
+beforeEach(async () => {
+  admin = await login(secrets.ADMIN_PIN);
+  const { DB } = await server.getWorker().getEnv();
+  await DB.batch(['people', 'photos', 'attempts', 'pins'].map((t) => DB.prepare(`DELETE FROM ${t}`)));
+  await admin('PUT', 'settings/anak', { closed: false });
+  id = {};
+  const add = async (name, relation = {}) => {
+    const res = await admin('POST', 'people', { name, ...relation });
+    assert.equal(res.status, 201);
+    id[name] = res.data.id;
+  };
+  await add('ATUK');
+  await add('NENEK', { spouse: id.ATUK });
+  await add('UMI', { parent: id.ATUK });
+  await add('AYAH', { spouse: id.UMI });
+  await add('ANAK', { parent: id.UMI });
+  await add('MENANTU', { spouse: id.ANAK });
+  await add('CUCU', { parent: id.ANAK });
+  await add('PAKSU', { parent: id.ATUK });
+  await add('SATU', { spouse: id.PAKSU });
+  await add('DUA', { spouse: id.PAKSU });
+  await add('ANAK SATU', { parent: id.SATU });
+  await add('ANAK DUA', { parent: id.DUA });
+});
+
+const UMI = ['ANAK', 'AYAH', 'CUCU', 'MENANTU', 'UMI'];
+
+test('each PIN reaches the person, their spouse and their descendants only', async () => {
+  const reach = {
+    ATUK: Object.keys(id).sort(),
+    NENEK: Object.keys(id).sort(),
+    UMI,
+    AYAH: UMI,
+    ANAK: ['ANAK', 'CUCU', 'MENANTU'],
+    MENANTU: ['ANAK', 'CUCU', 'MENANTU'],
+    CUCU: ['CUCU'],
+    SATU: ['ANAK SATU', 'PAKSU', 'SATU'],
+  };
+  for (const [name, expected] of Object.entries(reach)) {
+    const { role, people, me } = await state(await enter(name));
+    assert.deepEqual([role, me], ['waris', id[name]]);
+    assert.equal(people.length, 12, 'everyone can still see the whole tree');
+    assert.deepEqual(names(people, (p) => p.canEdit), expected, name);
+  }
+});
+
+test('PINs are shown only to the admin and up the same branch', async () => {
+  for (const name of ['UMI', 'ANAK', 'PAKSU', 'SATU', 'ATUK']) await pinFor(name);
+  const seen = async (call) => names((await state(call)).people, (p) => 'pin' in p);
+  assert.equal((await seen(admin)).length, 12);
+  assert.deepEqual(await seen(await login(secrets.ANAK_PIN)), []);
+  assert.deepEqual(await seen(await login(secrets.AHLI_PIN)), []);
+  assert.deepEqual(await seen(await enter('UMI')), UMI);
+  assert.deepEqual(await seen(await enter('CUCU')), ['CUCU']);
+  // PIN PAKSU membuka keluarga DUA juga, jadi SATU tidak boleh melihatnya.
+  assert.deepEqual(await seen(await enter('SATU')), ['ANAK SATU', 'SATU']);
+  const raw = JSON.stringify(await state(await enter('ANAK')));
+  for (const p of (await state(admin)).people) {
+    if (['ATUK', 'UMI', 'PAKSU', 'SATU'].includes(p.name)) assert.ok(!raw.includes(p.pin), p.name);
+  }
+});
+
+test('nobody can create a PIN above or beside their own branch', async () => {
+  const umi = await enter('UMI');
+  assert.match(await pinFor('CUCU', umi), /^\d{8}$/);
+  const cucu = await enter('CUCU');
+  const satu = await enter('SATU');
+  const anak = await login(secrets.ANAK_PIN);
+  const ahli = await login(secrets.AHLI_PIN);
+  const refused = [[umi, 'ATUK'], [umi, 'PAKSU'], [umi, 'SATU'], [cucu, 'ANAK'], [cucu, 'UMI'], [satu, 'PAKSU'], [satu, 'DUA'], [anak, 'UMI'], [ahli, 'UMI']];
+  for (const [call, name] of refused) {
+    for (const replace of [false, true]) {
+      assert.equal((await call('POST', `people/${id[name]}/pin`, { replace })).status, 403, name);
+    }
+  }
+});
+
+test('changes outside the branch are refused on every route', async () => {
+  const umi = await enter('UMI');
+  for (const name of ['ATUK', 'PAKSU', 'ANAK SATU']) {
+    assert.equal(await edit(umi, name, { phone: '012' }), 403, name);
+    assert.equal((await umi('PUT', `people/${id[name]}/photo`, JPEG)).status, 403);
+    assert.equal((await umi('DELETE', `people/${id[name]}`)).status, 403);
+    assert.equal((await umi('POST', 'people', { name: 'X', parent: id[name] })).status, 403);
+  }
+  assert.equal((await umi('POST', 'people', { name: 'X' })).status, 403);
+  assert.equal((await umi('POST', 'album', JPEG)).status, 403);
+  assert.equal((await umi('PUT', 'settings/anak', { closed: true })).status, 403);
+  assert.equal((await umi('GET', `people/${id.ATUK}/link`)).status, 403);
+
+  assert.equal(await edit(umi, 'CUCU', { phone: '012', born: 2010 }), 200);
+  assert.equal(await edit(umi, 'UMI', { address: 'Rumah' }), 200);
+  assert.equal((await umi('PUT', `people/${id.MENANTU}/photo`, JPEG)).status, 201);
+  const added = await umi('POST', 'people', { name: 'Cicit', parent: id.CUCU });
+  assert.equal(added.status, 201);
+  assert.equal((await umi('DELETE', `people/${added.data.id}`)).status, 200);
+});
+
+test('relationships cannot be used to reach another family', async () => {
+  const umi = await enter('UMI');
+  const cucu = await enter('CUCU');
+  assert.equal(await edit(cucu, 'CUCU', { parent: null, spouse: id.PAKSU }), 403);
+  assert.equal(await edit(cucu, 'CUCU', { parent: null }), 403);
+  assert.equal(await edit(umi, 'UMI', { parent: id.PAKSU }), 403);
+  assert.equal(await edit(umi, 'CUCU', { parent: id.PAKSU }), 403);
+  assert.equal(await edit(umi, 'CUCU', { parent: null }), 403);
+  assert.equal(await edit(umi, 'CUCU', { parent: id.UMI }), 200);
+
+  const satu = await enter('SATU');
+  assert.equal(await edit(satu, 'PAKSU', { note: 'ok' }), 200);
+  assert.equal((await satu('POST', 'people', { name: 'X', parent: id.PAKSU })).status, 403);
+  assert.equal((await satu('POST', 'people', { name: 'X', parent: id.DUA })).status, 403);
+  assert.equal((await satu('POST', 'people', { name: 'X', spouse: id.PAKSU })).status, 403);
+  assert.equal((await satu('POST', 'people', { name: 'X', parent: id.SATU })).status, 201);
+});
+
+test('a divorced in-law keeps their children but not the former spouse', async () => {
+  assert.equal(await edit(admin, 'AYAH', { divorced: true }), 200);
+  const ayah = await enter('AYAH');
+  const reach = names((await state(ayah)).people, (p) => p.canEdit);
+  assert.deepEqual(reach, ['ANAK', 'AYAH', 'CUCU', 'MENANTU']);
+  assert.equal(await edit(ayah, 'AYAH', { divorced: false }), 403);
+  const umi = await enter('UMI');
+  const { people } = await state(umi);
+  assert.deepEqual(names(people, (p) => p.canEdit), UMI);
+  assert.equal('pin' in people.find((p) => p.name === 'AYAH'), false);
+});
+
+test('access follows a person who is moved to another branch', async () => {
+  const umi = await enter('UMI');
+  assert.equal(await edit(admin, 'ANAK', { parent: id.SATU }), 200);
+  assert.deepEqual(names((await state(umi)).people, (p) => p.canEdit), ['AYAH', 'UMI']);
+  assert.equal(await edit(umi, 'CUCU', { phone: '1' }), 403);
+});
+
+test('a replaced PIN ends the old session, but not for the person who replaced it', async () => {
+  const first = await pinFor('ANAK');
+  assert.equal(await pinFor('ANAK'), first, 'asking again keeps the PIN');
+  const phone = await login(first);
+  const other = await login(first);
+  const { pin } = (await phone('POST', `people/${id.ANAK}/pin`, { replace: true })).data;
+  assert.notEqual(pin, first);
+  assert.equal((await phone('GET', 'state')).status, 200);
+  assert.equal((await other('GET', 'state')).status, 401);
+  assert.equal((await client()('POST', 'login', { pin: first })).status, 401);
+});
+
+test('deleting someone ends their PIN, and the dead get none', async () => {
+  const cucu = await enter('CUCU');
+  assert.equal((await cucu('DELETE', `people/${id.CUCU}`)).status, 403);
+  assert.equal((await admin('DELETE', `people/${id.CUCU}`)).status, 200);
+  assert.equal((await cucu('GET', 'state')).status, 401);
+  assert.equal(await edit(admin, 'NENEK', { dead: true }), 200);
+  assert.equal((await admin('POST', `people/${id.NENEK}/pin`, {})).status, 400);
+});
+
+test('only the admin can close the shared PIN, and it can be opened again', async () => {
+  const anak = await login(secrets.ANAK_PIN);
+  assert.equal((await anak('PUT', 'settings/anak', { closed: true })).status, 403);
+  assert.equal((await admin('PUT', 'settings/anak', { closed: true })).status, 200);
+  assert.equal((await state(admin)).anakClosed, true);
+  assert.equal((await anak('GET', 'state')).status, 401);
+  assert.equal((await client()('POST', 'login', { pin: secrets.ANAK_PIN })).status, 401);
+  await login(secrets.AHLI_PIN);
+  await admin('PUT', 'settings/anak', { closed: false });
+  assert.equal((await anak('GET', 'state')).status, 200);
+});
+
+test('an old edit link stops once the person has their own PIN', async () => {
+  const { key } = (await admin('GET', `people/${id.PAKSU}/link`)).data;
+  const link = { 'X-Link-Key': key };
+  const ahli = await login(secrets.AHLI_PIN);
+  assert.equal((await ahli('PUT', `people/${id.PAKSU}`, { name: 'Paksu', version: 1 }, link)).status, 200);
+  await pinFor('PAKSU');
+  assert.equal((await ahli('PUT', `people/${id.PAKSU}`, { name: 'Paksu', version: 2 }, link)).status, 403);
+});
+
+test('a forged personal session is refused', async () => {
+  const mac = '0'.repeat(64);
+  for (const who of [id.UMI, id.ATUK, 'tiada']) {
+    const res = await client()('GET', 'state', undefined, { Cookie: `__Host-sesi=${who}.waris.9999999999999.${mac}` });
+    assert.equal(res.status, 401);
+  }
+});
+
+test('reading a PIN never opens more than the reader already has', () => {
+  // Pokok rawak: 60 orang, perkahwinan berganda dan perceraian.
+  let seed = 7;
+  const next = (n) => (seed = (seed * 48271) % 2147483647) % n;
+  for (let round = 0; round < 40; round += 1) {
+    const people = [{ id: 'p0', parent: null, spouse: null }];
+    for (let i = 1; i < 60; i += 1) {
+      const other = people[next(people.length)];
+      const spouse = next(3) === 0;
+      people.push({
+        id: `p${i}`,
+        parent: spouse ? null : other.id,
+        spouse: spouse ? (other.spouse ?? other.id) : null,
+        divorced: spouse && next(4) === 0 ? 1 : 0,
+      });
+    }
+    for (const { id: reader } of people) {
+      const mine = branch(people, reader);
+      for (const other of pinBranch(people, reader)) {
+        assert.ok([...branch(people, other)].every((q) => mine.has(q)), `${reader} ${other}`);
+      }
+    }
+  }
+});

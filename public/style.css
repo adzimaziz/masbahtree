@@ -393,6 +393,39 @@ nav .add b {
   box-shadow: none;
   font-size: 16px;
 }
+.keys [data-key='masuk'] {
+  grid-column: 1;
+  grid-row: 4;
+  background: var(--gem);
+  color: #fff;
+  font-size: 16px;
+}
+.keys [data-key='masuk']:disabled {
+  opacity: 0.45;
+}
+.pin-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 60px;
+  margin-top: 12px;
+}
+.pin-row > span:first-child {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+.pin-code {
+  font-size: 19px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.pin-list .pin-row {
+  margin: 0;
+  padding: 6px 0;
+  border-bottom: 1px solid #0b2b4820;
+}
 .keys [data-key='0'] {
   grid-column: 2;
 }

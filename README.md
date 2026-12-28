@@ -24,14 +24,27 @@ Untuk tukar PIN, ubah secret yang sama. Semua yang masuk dengan PIN lama perlu m
 
 ## Peraturan apps
 
-| | Admin | Anak-anak | Ahli |
-| --- | --- | --- | --- |
-| Tengok pokok, maklumat ahli dan album | Ya | Ya | Ya |
-| Tambah ahli dan ubah maklumat atau gambar | Ya | Ya | Tidak |
-| Tambah atau buang gambar album | Ya | Tidak | Tidak |
-| Buang ahli | Semua | Yang ditambah dari phone sendiri | Tidak |
+| | Admin | PIN peribadi | Anak-anak (kongsi) | Ahli (kongsi) |
+| --- | --- | --- | --- | --- |
+| Tengok pokok, maklumat ahli dan album | Ya | Ya | Ya | Ya |
+| Tambah ahli dan ubah maklumat atau gambar | Semua | Keluarga sendiri | Semua | Tidak |
+| Tengok, cipta dan tukar PIN peribadi | Semua | Keluarga sendiri | Tidak | Tidak |
+| Tambah atau buang gambar album | Ya | Tidak | Tidak | Tidak |
+| Buang ahli | Semua | Yang ditambah sendiri | Yang ditambah dari phone sendiri | Tidak |
 
-Admin dan anak-anak boleh buka seorang ahli dan tekan **Hantar link halaman ini**. Penerima masukkan `AHLI_PIN`, kemudian boleh ubah nama, gambar, no telefon, alamat dan nota pada halaman itu sahaja. Link itu ditandatangani oleh server, jadi tidak boleh direka untuk orang lain. Sesiapa yang dapat link itu dan ada PIN boleh mengubah halaman tersebut.
+### PIN peribadi
+
+Setiap ahli boleh ada PIN 8 digit sendiri, dicipta oleh apps dari halaman ahli itu atau **Ahli**, **Senarai PIN**. "Keluarga sendiri" bermaksud dirinya, pasangannya dan semua keturunannya, termasuk menantu. Server menyemaknya pada setiap permintaan (`branch` dan `pinBranch` dalam `src/people.js`).
+
+- Menantu mengurus anak daripada perkahwinannya sahaja, dan pasangannya. Selepas bercerai, dia kekal dengan anak-anaknya tetapi bukan bekas pasangannya.
+- PIN hanya boleh dilihat oleh orang yang aksesnya sudah merangkumi semua yang dibuka oleh PIN itu.
+- Pemilik PIN tidak boleh mengubah kedudukannya sendiri dalam pokok, atau memindahkan orang keluar dari keluarganya.
+- Menukar PIN menamatkan sesi lama. PIN disimpan dalam D1 supaya boleh ditunjukkan semula.
+- Selepas semua anak ada PIN sendiri, admin boleh tekan **Tutup PIN kongsi** untuk mematikan `ANAK_PIN`. Ia boleh dibuka semula.
+
+### Link lama
+
+Dengan `ANAK_PIN`, buka seorang ahli dan tekan **Hantar link halaman ini**. Link ini terpakai sehingga orang itu mendapat PIN peribadi. Penerima masukkan `AHLI_PIN`, kemudian boleh ubah nama, gambar, no telefon, alamat dan nota pada halaman itu sahaja. Link itu ditandatangani oleh server, jadi tidak boleh direka untuk orang lain. Sesiapa yang dapat link itu dan ada PIN boleh mengubah halaman tersebut.
 
 Kalau seseorang ada lebih daripada seorang pasangan, borang akan tanya anak itu daripada pasangan yang mana. Garisan setiap perkahwinan ada warna sendiri, dan putus-putus jika sudah bercerai. Ahli yang meninggal dunia ada tanda **Arwah** dan gambar hitam putih.
 

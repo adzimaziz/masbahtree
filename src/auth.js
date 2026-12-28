@@ -1,4 +1,4 @@
-import { ROLES, isRole } from './roles.js';
+import { ROLES, PERSONAL, PERSONAL_CAN, isRole } from './roles.js';
 
 const enc = new TextEncoder();
 const COOKIE = '__Host-sesi';
@@ -24,7 +24,18 @@ function same(a, b) {
 }
 
 // PIN menjadi sebahagian kunci, jadi menukar PIN menamatkan sesi lama untuk peranan itu.
-const signingKey = (env, secret, role) => `${secret}:${env[ROLES[role].secret]}`;
+const signingKey = (secret, pin) => `${secret}:${pin}`;
+
+/** PIN yang sah sekarang untuk sesi ini, atau null jika sudah ditutup. */
+async function currentPin(env, id, role) {
+  if (role === PERSONAL) return env.DB.prepare('SELECT pin FROM pins WHERE person = ?').bind(id).first('pin');
+  if (role === 'anak' && (await anakClosed(env))) return null;
+  return env[ROLES[role].secret];
+}
+
+/** Admin boleh menutup PIN kongsi anak-anak selepas semua ada PIN sendiri. */
+export const anakClosed = async (env) =>
+  (await env.DB.prepare(`SELECT value FROM settings WHERE key = 'anak_closed'`).first('value')) === '1';
 
 export async function readSession(request, env, secret) {
   const raw = (request.headers.get('Cookie') ?? '')
@@ -32,14 +43,17 @@ export async function readSession(request, env, secret) {
     .find((c) => c.startsWith(`${COOKIE}=`))
     ?.slice(COOKIE.length + 1);
   const [id, role, expires, mac] = (raw ?? '').split('.');
-  if (!mac || !isRole(role) || !(Number(expires) > Date.now())) return null;
-  const expected = await hmac(signingKey(env, secret, role), `${id}.${role}.${expires}`);
-  return same(mac, expected) ? { id, role, can: ROLES[role].can } : null;
+  if (!mac || !(isRole(role) || role === PERSONAL) || !(Number(expires) > Date.now())) return null;
+  const pin = await currentPin(env, id, role);
+  if (!pin) return null;
+  const expected = await hmac(signingKey(secret, pin), `${id}.${role}.${expires}`);
+  if (!same(mac, expected)) return null;
+  return role === PERSONAL ? { id, role, person: id, can: PERSONAL_CAN } : { id, role, can: ROLES[role].can };
 }
 
-async function makeCookie(env, secret, id, role) {
+export async function makeCookie(secret, id, role, pin) {
   const body = `${id}.${role}.${Date.now() + SESSION_MS}`;
-  const mac = await hmac(signingKey(env, secret, role), body);
+  const mac = await hmac(signingKey(secret, pin), body);
   return `${COOKIE}=${body}.${mac}; Path=/; Max-Age=${SESSION_MS / 1000}; HttpOnly; Secure; SameSite=Lax`;
 }
 
@@ -66,7 +80,7 @@ export function visitorKey(ip) {
   return [...left, ...zeros, ...right].slice(0, 4).map((part) => part.replace(/^0+(?=.)/, '')).join(':');
 }
 
-/** @returns {Promise<{cookie: string} | {error: 'pin' | 'limit'}>} */
+/** @returns {Promise<{cookie: string} | {error: 'pin' | 'limit' | 'closed'}>} */
 export async function login(request, env, secret, pin) {
   const now = Date.now();
   const who = await hmac(secret, visitorKey(request.headers.get('CF-Connecting-IP') ?? 'tempatan'));
@@ -88,9 +102,38 @@ export async function login(request, env, secret, pin) {
   for (const [name, { secret: key }] of Object.entries(ROLES)) {
     if (same(given, await hmac(secret, `pin:${env[key]}`))) role = name;
   }
-  if (!role) return { error: 'pin' };
+  if (role === 'anak' && (await anakClosed(env))) return { error: 'closed' };
+  const person = role ? null : await env.DB.prepare('SELECT person FROM pins WHERE pin = ?').bind(String(pin)).first('person');
+  if (!role && !person) return { error: 'pin' };
 
   await forget();
+  if (person) return { cookie: await makeCookie(secret, person, PERSONAL, pin) };
   const current = await readSession(request, env, secret);
-  return { cookie: await makeCookie(env, secret, current?.id ?? crypto.randomUUID(), role) };
+  const id = current && !current.person ? current.id : crypto.randomUUID();
+  return { cookie: await makeCookie(secret, id, role, pin) };
+}
+
+/** PIN peribadi 8 digit, supaya satu PIN daripada ratusan ahli tetap sukar diteka. */
+function randomPin() {
+  const [n] = crypto.getRandomValues(new Uint32Array(1));
+  // Buang baki di hujung julat supaya semua PIN sama kebarangkaliannya.
+  return n < 4_200_000_000 ? String(n % 100_000_000).padStart(8, '0') : randomPin();
+}
+
+/** Cipta PIN untuk seseorang. PIN sedia ada dikekalkan melainkan `replace`. */
+export async function issuePin(env, person, replace) {
+  for (let tries = 0; ; tries += 1) {
+    try {
+      await env.DB.prepare(
+        `INSERT INTO pins (person, pin, created) VALUES (?, ?, ?)
+         ON CONFLICT (person) DO ${replace ? 'UPDATE SET pin = excluded.pin, created = excluded.created' : 'NOTHING'}`,
+      )
+        .bind(person, randomPin(), Date.now())
+        .run();
+      return await env.DB.prepare('SELECT pin FROM pins WHERE person = ?').bind(person).first('pin');
+    } catch (error) {
+      // PIN yang sama sudah dipakai orang lain; cuba nombor lain.
+      if (tries > 4 || !/UNIQUE/i.test(error.message)) throw error;
+    }
+  }
 }
