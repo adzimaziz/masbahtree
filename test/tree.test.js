@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { COLUMN, founders, layout, parentsOf, ROW } from '../public/tree.js';
+import { COLUMN, founders, layout, parentsOf, routeTo, ROW } from '../public/tree.js';
 
 const p = (id, parent = null, spouse = null) => ({ id, parent, spouse });
 
@@ -135,5 +135,37 @@ test('earlier marriages never overlap the others, on either side', () => {
       separate(people, `${spouses} ${counts}`);
       assert.equal(layout(people).nodes.length, people.length);
     }
+  }
+});
+
+test('the route from the top follows drawn lines, through descendants and never a parent in law', () => {
+  const people = [
+    p('atuk'), p('nenek', null, 'atuk'), p('a', 'atuk'), p('b', 'nenek'), p('c', 'atuk'),
+    p('b1', null, 'b'), p('b2', null, 'b'), p('b3', null, 'b'), p('b4', null, 'b'),
+    p('k1', 'b1'), p('k2', 'b2'), p('k3', 'b3'), p('k4', 'b4'), p('k', 'b'),
+    { ...p('lama', 'b2'), outside: 1 }, p('w', null, 'k4'), p('x', 'w'), p('y', 'w'), p('z', 'x'), p('asing'),
+  ];
+  const { nodes, lines } = layout(people);
+  const at = Object.fromEntries(nodes.map((n) => [n.person.id, [n.x, n.y + 32]]));
+  const covered = ([x, y], [x2, y2]) => {
+    // Setiap titik di sepanjang laluan mesti berada di atas garisan atau di belakang gambar.
+    for (let t = 0; t <= 1; t += 0.02) {
+      const [px, py] = [x + (x2 - x) * t, y + (y2 - y) * t];
+      const on = lines.some(([a, b, c, d]) => px >= Math.min(a, c) - 0.01 && px <= Math.max(a, c) + 0.01 && py >= Math.min(b, d) - 0.01 && py <= Math.max(b, d) + 0.01);
+      if (!on && !Object.values(at).some(([ax, ay]) => Math.hypot(ax - px, ay - py) <= 33)) return false;
+    }
+    return true;
+  };
+  for (const { person } of nodes) {
+    const [main, branch] = routeTo(people, nodes, person.id);
+    if (['atuk', 'asing'].includes(person.id)) {
+      assert.equal(main, undefined);
+      continue;
+    }
+    assert.deepEqual(main[0], at.atuk, person.id);
+    assert.deepEqual(main.at(-1), at[person.id], person.id);
+    for (let i = 1; i < main.length; i += 1) assert.ok(covered(main[i - 1], main[i]), `${person.id} ${i}`);
+    if (person.id === 'nenek') assert.equal(branch, undefined);
+    else assert.deepEqual([branch[0], branch[1]], [at.nenek, main[1]], person.id);
   }
 });

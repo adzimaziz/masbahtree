@@ -4,7 +4,7 @@ import { forget, register, status, turnOff, turnOn } from './notifikasi.js';
 import { APP_LINK, introMessage, pinMessage } from './pesan.js';
 import { cropper, shrink } from './photo.js';
 import { hasFamily, levelsAbove, pathTo, topOfTree, unions } from './keluarga.js';
-import { below, CENTRE, family, firstChildren, founders, layout, parentsOf, ROW } from './tree.js';
+import { below, CENTRE, family, firstChildren, founders, layout, parentsOf, routeTo, ROW } from './tree.js';
 import { watchVersion } from './versi.js';
 
 // PIN kongsi 6 digit, PIN peribadi 8 digit.
@@ -40,6 +40,8 @@ const app = {
   pick: null,
   // Seluruh pokok dipaparkan, bukan satu keluarga.
   whole: false,
+  // Orang yang laluannya menyala dalam pokok penuh.
+  lit: null,
   // Pokok sedang memenuhi skrin.
   full: false,
   // Tawaran memasang keluar sekali sahaja setiap kali apps dibuka.
@@ -443,6 +445,9 @@ ${title ? `<p class="soft">${esc(title)}</p>` : ''}${rows.length ? `<div class="
 /** Orang yang keluarganya sedang dibuka, atau ketua pokok pada paparan pertama. */
 const openedHub = () => person(app.path.at(-1)) ?? topOfTree(app.data.people);
 
+/** Bar orang yang laluannya menyala, dengan butang ke halamannya. */
+const pickedBar = (p) => `<div class="card" id="pilihan">${face(p)}<span><b>${esc(p.name)}</b><br><span class="soft">${esc(relation(p))}</span></span><button class="btn" data-person="${esc(p.id)}">Maklumat</button></div>`;
+
 function familyView() {
   const { people, me } = app.data;
   const hub = openedHub();
@@ -466,7 +471,7 @@ ${me ? '<button class="btn light" data-do="find-me">Cari saya</button>' : ''}
 <button class="btn light" data-do="whole">Pokok penuh</button></div>
 <div id="keluarga" class="${picked ? 'ada-bar' : ''}${isChild ? ' ada-pilihan' : ''}">${list.map((union, i) => unionCard(union, hub, i ? [] : above)).join('')}
 ${loose.length ? `<section class="card keluarga"><p class="soft">Belum disambung dalam pokok</p><div class="lepas">${loose.map((p) => child(p, 1, true)).join('')}</div></section>` : ''}</div>
-${picked ? `<div class="card" id="pilihan">${face(picked)}<span><b>${esc(picked.name)}</b><br><span class="soft">${esc(relation(picked))}</span></span><button class="btn" data-person="${esc(picked.id)}">Maklumat</button></div>` : ''}`;
+${picked ? pickedBar(picked) : ''}`;
 }
 
 /** Tempat gambar seseorang dalam kadnya. Animasi tidak mengubah kedudukan offset. */
@@ -549,11 +554,34 @@ function drawFamily(still = false) {
   }
 }
 
+/** Laluan jingga dalam pokok penuh. */
+const wholeRoute = (nodes, fresh = '') =>
+  routeTo(app.data.people, nodes, app.lit)
+    .map((points, i) => `<path class="laluan${i ? ' punca' : ''}${fresh}" pathLength="1" d="M${points.map((p) => p.join(' ')).join('L')}"/>`)
+    .join('');
+
+/** Nyalakan laluan sampai kepada seseorang dalam pokok penuh. */
+function lightWhole(id) {
+  app.lit = id;
+  for (const old of document.querySelectorAll('#tree .laluan')) old.remove();
+  $('#tree svg').insertAdjacentHTML('beforeend', wholeRoute(layout(app.data.people).nodes, ' baru'));
+  for (const node of document.querySelectorAll('#tree .node')) node.classList.toggle('pilih', node.dataset.id === id);
+  $('#pilihan')?.remove();
+  $('#tree').insertAdjacentHTML('afterend', pickedBar(person(id)));
+  sizeTree();
+  glaze();
+}
+
+function findInWhole(id) {
+  lightWhole(id);
+  zoomTo(id);
+}
+
 /** Seluruh pokok dalam satu gambar, dengan zum dan skrin penuh. */
 function wholeTree() {
   const { people } = app.data;
   const { width, height, nodes, lines } = layout(people);
-  return `<div class="kepala"><h2>Pokok keluarga</h2><button class="btn light" data-do="full"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>Skrin penuh</button></div><p class="soft">Cubit untuk zum, leret untuk bergerak. Tekan gambar untuk tengok${can('rename') ? ' atau ubah' : ' maklumat'}.</p>
+  return `<div class="kepala"><h2>Pokok keluarga</h2><button class="btn light" data-do="full"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>Skrin penuh</button></div><p class="soft">Cubit untuk zum, leret untuk bergerak. Tekan gambar untuk nampak laluannya.</p>
 <div id="pentas"><div class="zoom"><button class="btn light" data-do="back">Ikut keluarga</button>
 <button class="btn light" data-zoom="0.8" aria-label="Kecilkan">−</button>
 <button class="btn light" data-zoom="1.25" aria-label="Besarkan">+</button>
@@ -562,9 +590,9 @@ ${app.data.me ? '<button class="btn light" data-do="find-me">Cari saya</button>'
 <button class="btn" data-do="leave-full">Keluar</button></div>
 <div class="card tree" id="tree" data-width="${width}" data-height="${height}"><div>
 <div class="canvas" style="width:${width}px;height:${height}px">
-<svg width="${width}" height="${height}" aria-hidden="true">${drawLines(lines)}</svg>
-${nodes.map((n) => `<button class="node" data-person="${esc(n.person.id)}" style="left:${n.x}px;top:${n.y}px;--tahap:${Math.floor(n.y / ROW)}">${face(n.person)}<span class="badges">${badges(n.person)}</span><span class="label"${labelSize(n.person.name)}>${esc(n.person.name)}</span></button>`).join('')}
-</div></div></div></div>`;
+<svg width="${width}" height="${height}" aria-hidden="true">${drawLines(lines)}${wholeRoute(nodes)}</svg>
+${nodes.map((n) => `<button class="node${app.lit === n.person.id ? ' pilih' : ''}" data-id="${esc(n.person.id)}" data-pick="${esc(n.person.id)}" style="left:${n.x}px;top:${n.y}px;--tahap:${Math.floor(n.y / ROW)}">${face(n.person)}<span class="badges">${badges(n.person)}</span><span class="label"${labelSize(n.person.name)}>${esc(n.person.name)}</span></button>`).join('')}
+</div></div></div>${person(app.lit) ? pickedBar(person(app.lit)) : ''}</div>`;
 }
 
 const screens = {
@@ -1319,7 +1347,7 @@ const actions = {
   },
   full: goFull,
   'leave-full': leaveFull,
-  'find-me': () => (app.whole ? zoomTo(app.data.me) : showInTree(app.data.me)),
+  'find-me': () => (app.whole ? findInWhole(app.data.me) : showInTree(app.data.me)),
   'show-in-tree': (button) => showInTree(button.dataset.id),
   whole: openWhole,
   back: () => history.back(),
@@ -1407,7 +1435,7 @@ let unwound = null;
 
 /** Buang rekod sejarah pokok, supaya butang back di skrin lain tidak tersangkut pada pokok. */
 function leaveTree() {
-  Object.assign(app, { path: [], whole: false, pick: null });
+  Object.assign(app, { path: [], whole: false, pick: null, lit: null });
   const depth = history.state?.depth;
   if (!depth) return Promise.resolve();
   return new Promise((done) => {
@@ -1476,6 +1504,7 @@ function openFamily(id) {
 
 /** Tunjuk garisan dari puncak pokok sampai kepada seseorang. Tekan sekali lagi untuk halamannya. */
 function pickPerson(id) {
+  if (app.whole) return app.lit === id ? openPerson(person(id)) : lightWhole(id);
   if (litPerson() === id) return openPerson(person(id));
   // Orang yang keluarganya dibuka sudah ada garisan sebelum orang lain dipilih.
   if (app.path.at(-1) === id) return history.back();
@@ -1497,6 +1526,7 @@ async function showInTree(id) {
 function openWhole() {
   stepInto(app.path, { whole: true });
   app.zoom = null;
+  app.lit = null;
   render();
   scrollTo(0, 0);
   growTree();
@@ -1530,7 +1560,7 @@ const topOf = (element) => (element ? element.offsetTop + topOf(element.offsetPa
 function sizeTree() {
   const tree = $('#tree');
   if (!tree) return;
-  const room = app.full ? tree.clientHeight : Math.max(240, nav.offsetTop - 56 - topOf(tree));
+  const room = app.full ? tree.clientHeight : Math.max(240, nav.offsetTop - 56 - topOf(tree) - ($('#pilihan') ? $('#pilihan').offsetHeight + 12 : 0));
   tree.style.maxHeight = app.full ? '' : `${room}px`;
   app.fit = Math.min(1.2, tree.clientWidth / tree.dataset.width, room / tree.dataset.height);
   scaleTree(app.zoom ?? app.fit);
@@ -1544,6 +1574,8 @@ function scaleTree(zoom) {
   size.style.width = `${width * zoom}px`;
   size.style.height = `${height * zoom}px`;
   size.firstElementChild.style.transform = `scale(${zoom})`;
+  // Laluan jingga kekal sekurang-kurangnya 3 piksel tebal walaupun pokok dikecilkan.
+  tree.style.setProperty('--tebal', Math.min(40, Math.max(6, 3 / zoom)));
 }
 
 const root = document.documentElement;
@@ -1626,7 +1658,7 @@ function glideTo(to, point, time, done) {
 
 /** Zum kepada seseorang, kemudian gambarnya berdenyut. */
 function zoomTo(id, zoom = 1) {
-  const node = $('#tree')?.querySelector(`[data-person="${CSS.escape(id)}"]`);
+  const node = $('#tree')?.querySelector(`[data-id="${CSS.escape(id)}"]`);
   if (!node) return;
   scrollTo(0, 0);
   const point = { x: node.offsetLeft + node.offsetWidth / 2, y: node.offsetTop + node.offsetHeight / 2 };
