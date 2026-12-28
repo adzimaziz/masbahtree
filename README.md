@@ -38,6 +38,8 @@ Untuk tukar PIN, ubah secret yang sama. Semua yang masuk dengan PIN lama perlu m
 
 Setiap ahli baru mendapat PIN 8 digit sendiri sebaik sahaja disimpan, kecuali yang sudah meninggal. Untuk ahli lama, tekan **Cipta PIN** di halamannya atau dalam **Ahli**, **Senarai PIN**. "Keluarga sendiri" bermaksud dirinya, pasangannya dan semua keturunannya, termasuk menantu. Server menyemaknya pada setiap permintaan (`branch` dan `pinBranch` dalam `src/people.js`).
 
+Admin boleh menjadikan mana-mana anak generasi pertama **sub-admin** dari halaman orang itu. Dengan PIN sendiri, sub-admin juga boleh menghantar PIN adik-beradiknya (`siblings` dalam `public/tree.js`), tetapi tidak boleh mengubah halaman atau menukar PIN mereka. Orang lain hanya boleh menghantar link dalam keluarga sendiri.
+
 - Menantu mengurus anak daripada perkahwinannya sahaja, dan pasangannya. Selepas bercerai, dia kekal dengan anak-anaknya tetapi bukan bekas pasangannya.
 - PIN hanya boleh dilihat oleh orang yang aksesnya sudah merangkumi semua yang dibuka oleh PIN itu.
 - Pemilik PIN tidak boleh mengubah kedudukannya sendiri dalam pokok, atau memindahkan orang keluar dari keluarganya.

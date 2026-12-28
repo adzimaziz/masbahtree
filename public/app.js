@@ -2,7 +2,7 @@ import { esc, hero, icon, initials, nextFace, photoUrl } from './art.js';
 import { glaze } from './glass.js';
 import { APP_LINK, introMessage, pinMessage } from './pesan.js';
 import { cropper, shrink } from './photo.js';
-import { below, CENTRE, family, founders, layout, parentsOf, ROW } from './tree.js';
+import { below, CENTRE, family, firstChildren, founders, layout, parentsOf, ROW } from './tree.js';
 
 // PIN kongsi 6 digit, PIN peribadi 8 digit.
 const SHARED_PIN = 6;
@@ -394,6 +394,9 @@ function closeSheet() {
   if (sheet.open) sheet.close();
 }
 
+/** Link halaman hanya untuk keluarga sendiri. PIN kongsi menghantarnya selagi orang itu belum ada PIN. */
+const canSendLink = (p) => p?.canEdit && p.pin === undefined && (app.data.me || !p.hasPin);
+
 // Kunci link lama terpakai untuk halaman yang tidak dibuka oleh PIN itu sendiri.
 const openPerson = (p) => (p.canEdit || app.keys[p.id] ? openForm(p) : openCard(p));
 
@@ -416,6 +419,32 @@ function pinField(p) {
   return `<div class="pin-row"><span>${p.id === app.data.me ? 'PIN anda' : 'PIN dia'}</span>${pinButtons(p)}</div>`;
 }
 
+/** PIN di luar keluarga sendiri hanya sampai kepada sub-admin, untuk adik-beradiknya. */
+const isSubAdmin = () => app.data.people.some((p) => p.pin !== undefined && !p.canEdit);
+
+/** Suis di halaman anak generasi pertama, untuk admin sahaja. */
+function subAdminField(p) {
+  if (app.data.role !== 'admin' || !firstChildren(app.data.people).some((q) => q.id === p?.id)) return '';
+  if (p.dead && !p.subadmin) return '';
+  return `<div class="pin-row"><span>Sub-admin: <b>${p.subadmin ? 'Ya' : 'Tidak'}</b></span>
+<button type="button" class="btn light" data-do="toggle-subadmin" data-id="${esc(p.id)}">${p.subadmin ? 'Buang' : 'Jadikan'}</button></div>
+<p class="soft" style="margin-top:6px">Sub-admin boleh hantar PIN kepada adik-beradiknya, tapi tak boleh ubah halaman mereka.</p>`;
+}
+
+async function toggleSubadmin(button) {
+  const p = person(button.dataset.id);
+  button.disabled = true;
+  try {
+    await api('PUT', `people/${p.id}/subadmin`, { on: !p.subadmin });
+    p.subadmin = p.subadmin ? 0 : 1;
+    if (sheet.open) app.redraw?.();
+    toast(p.subadmin ? `${p.name} jadi sub-admin` : `${p.name} bukan lagi sub-admin`);
+  } catch (error) {
+    button.disabled = false;
+    report(error);
+  }
+}
+
 function pinCard() {
   if (!app.data.people.some((p) => p.pin !== undefined)) return '';
   const closed = app.data.anakClosed;
@@ -426,7 +455,7 @@ function pinCard() {
 <p class="soft" style="margin-top:4px">${closed ? 'Semua orang guna PIN sendiri.' : 'PIN ini boleh ubah semua keluarga. Tutup selepas semua anak ada PIN sendiri.'}</p>
 <button class="btn light wide" data-do="toggle-anak" style="margin-top:10px">${closed ? 'Buka semula' : 'Tutup PIN kongsi'}</button>`;
   return `<div class="card"><h3>PIN keluarga</h3>
-<p class="soft" style="margin-top:4px">Setiap orang ada PIN sendiri, untuk urus halaman dia, pasangan dan keturunannya sahaja.</p>
+<p class="soft" style="margin-top:4px">Setiap orang ada PIN sendiri, untuk urus halaman dia, pasangan dan keturunannya sahaja.${isSubAdmin() ? ' Anda juga boleh hantar PIN adik-beradik anda.' : ''}</p>
 <button class="btn wide" data-do="pin-list" style="margin-top:12px">Senarai PIN</button>${shared}</div>`;
 }
 
@@ -434,9 +463,14 @@ function openPins() {
   app.redraw = openPins;
   const { scrollTop } = sheet;
   const people = app.data.people.filter((p) => p.pin !== undefined && !(p.dead && !p.pin));
+  const others = people.filter((p) => !p.canEdit);
+  const groups = [
+    [others.length ? 'Keluarga anda' : '', people.filter((p) => p.canEdit)],
+    ['Adik-beradik anda', others],
+  ];
   openSheet(`<h2 id="sheet-title">Senarai PIN</h2>
 <p class="soft" style="margin-top:4px">Hantar kepada orangnya sahaja. Sesiapa yang ada PIN ini boleh mengubah halamannya.</p>
-<div class="pin-list">${people.map((p) => `<div class="pin-row"><span>${esc(p.name)}</span>${pinButtons(p)}</div>`).join('')}</div>`);
+${groups.map(([title, list]) => (list.length ? `${title && `<h3 style="margin-top:18px">${title}</h3>`}<div class="pin-list">${list.map((p) => `<div class="pin-row"><span>${esc(p.name)}</span>${pinButtons(p)}</div>`).join('')}</div>` : '')).join('')}`);
   sheet.scrollTop = scrollTop;
 }
 
@@ -492,6 +526,7 @@ function marriages(p) {
 
 /** Halaman tengok sahaja. */
 function openCard(p) {
+  app.redraw = () => openCard(person(p.id));
   const phone = p.phone && `<a href="tel:${esc(p.phone.replace(/[^\d+]/g, ''))}">${esc(p.phone)}</a>`;
   const facts = [
     ['Tahun lahir', esc(p.born)],
@@ -504,8 +539,7 @@ function openCard(p) {
   openSheet(`<div class="portrait">${bigFace(p.photo && photoUrl(p.photo), p.name)}<div><h2 id="sheet-title">${esc(p.name)}</h2>
 <p class="soft" style="margin-top:4px">${esc(relation(p))}</p></div></div>
 ${facts.length ? `<dl>${facts.map(([label, value]) => `<dt>${label}</dt><dd>${value}</dd>`).join('')}</dl>` : ''}
-<div class="actions"><button class="btn light" data-do="share-person" data-id="${esc(p.id)}">Hantar link</button>
-<button class="btn" data-do="close">Tutup</button></div>`);
+${pinField(p)}<div class="actions"><button class="btn" data-do="close">Tutup</button></div>`);
 }
 
 function openForm(p, relation = {}) {
@@ -609,14 +643,15 @@ ${f.id && marriages(f) ? `<p class="soft" style="margin-top:14px">Perkahwinan: $
 ${portraitField(f)}
 ${f.id && f.canEdit && can('add') ? addButtons(f) : ''}
 ${pinField(person(f.id))}
+${subAdminField(person(f.id))}
 <label for="name">Nama<input id="name" required maxlength="60" autocomplete="off" autocapitalize="characters" value="${esc(f.name)}"></label>
 ${details}
 <label for="phone">No telefon (tak wajib)<input id="phone" type="tel" maxlength="40" autocomplete="off" value="${esc(f.phone)}"></label>
 <label for="address">Alamat (tak wajib)<textarea id="address" rows="2" maxlength="300" autocomplete="off">${esc(f.address)}</textarea></label>
 <label for="note">Nota (tak wajib)<textarea id="note" rows="3" maxlength="1000">${esc(f.note)}</textarea></label>
 <div class="actions"><button type="button" class="btn light" data-do="close">Batal</button><button class="btn" id="save">Simpan</button></div>
-${f.id && f.pin === undefined ? '<button type="button" class="quiet" data-do="share-person">Hantar link halaman ini</button>' : ''}
-${f.pin ? `<button type="button" class="quiet" data-do="replace-pin" data-id="${esc(f.id)}">Tukar PIN</button>` : ''}
+${canSendLink(person(f.id)) ? '<button type="button" class="quiet" data-do="share-person">Hantar link halaman ini</button>' : ''}
+${f.pin && f.canEdit ? `<button type="button" class="quiet" data-do="replace-pin" data-id="${esc(f.id)}">Tukar PIN</button>` : ''}
 ${f.id && f.canDelete && !linked ? '<button type="button" class="quiet" data-do="delete-person">Buang ahli ini</button>' : ''}</form>`);
 }
 
@@ -828,6 +863,7 @@ const actions = {
   'replace-pin': (button) => sure(button, 'Tekan sekali lagi. PIN lama tak boleh dipakai lagi') && savePin(button, true),
   'send-pin': sendPin,
   'toggle-anak': toggleAnak,
+  'toggle-subadmin': toggleSubadmin,
   'view-photo': viewPhoto,
   'edit-photo': () => openCrop(app.form.source ?? currentPhoto(app.form), app.form.spot),
   'use-photo': usePhoto,

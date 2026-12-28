@@ -41,6 +41,18 @@ export function founders(people, name = '') {
   return couple.sort((a, b) => isNamed(b) - isNamed(a));
 }
 
+/** Anak-anak generasi pertama. Hanya mereka boleh dijadikan sub-admin oleh admin. */
+export function firstChildren(people) {
+  const top = new Set(founders(people).map((p) => p.id));
+  return people.filter((p) => top.has(p.parent));
+}
+
+/** Adik-beradik yang boleh dihantar PIN oleh `id`; kosong jika dia bukan sub-admin. */
+export function siblings(people, id) {
+  const children = firstChildren(people);
+  return children.some((p) => p.id === id && p.subadmin) ? children.filter((p) => p.id !== id) : [];
+}
+
 /** Ibu bapa yang diketahui. `parent` pasangan bermaksud anak daripada perkahwinan itu. */
 export function parentsOf(people, person) {
   const parent = people.find((p) => p.id === person.parent);

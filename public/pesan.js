@@ -1,4 +1,4 @@
-import { below } from './tree.js';
+import { below, siblings } from './tree.js';
 
 /** Alamat pendek untuk semua link yang dikongsi. Ia membuka apps dan mengekalkan bahagian selepas #. */
 export const APP_LINK = 'https://4dz.im/masbah';
@@ -61,6 +61,8 @@ export function pinMessage(people, me, pin) {
     `✅ Ubah nama, gambar dan maklumat ${join(['diri sendiri', ...others])}.`,
     `✅ Tambah ${add} yang belum ada. Buka halaman anda, tekan ${buttons}.`,
     others.length && '✅ Beri PIN kepada mereka. Buka halaman orang itu dan tekan *Hantar*.',
+    siblings(people, me.id).some((p) => !p.dead) &&
+      '⭐ Anda sub-admin. Anda juga boleh hantar PIN kepada adik-beradik anda. Tekan *Ahli*, kemudian *Senarai PIN*.',
     !isTop && '👀 Keluarga orang lain, anda boleh tengok sahaja.',
     '',
     '🔒 PIN ini untuk anda seorang. Jangan kongsi dalam group.',

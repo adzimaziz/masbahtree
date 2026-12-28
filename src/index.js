@@ -2,6 +2,7 @@ import { anakClosed, clearCookie, hasLinkKey, issuePin, linkKey, login, makeCook
 import { prepare } from './db.js';
 import { branch, checkPerson, pinBranch, upperName } from './people.js';
 import { PERSONAL, pinsReady } from './roles.js';
+import { firstChildren, siblings } from '../public/tree.js';
 
 const MAX_PHOTO = 1_000_000;
 const MAX_JSON = 10_000;
@@ -16,6 +17,7 @@ const NEEDS = {
   'PUT people/:id/photo': 'portrait',
   'GET people/:id/link': 'rename',
   'POST people/:id/pin': 'rename',
+  'PUT people/:id/subadmin': 'deleteAny',
   'PUT settings/:id': 'deleteAny',
   'POST album': 'album',
   'DELETE album/:id': 'album',
@@ -86,6 +88,8 @@ async function api(request, env, url) {
       return json({ key: await linkKey(secret, id) });
     case 'POST people/:id/pin':
       return givePin(request, env, me, secret, id);
+    case 'PUT people/:id/subadmin':
+      return setSubadmin(request, env, id);
     case 'PUT settings/:id':
       return saveSetting(request, env, id);
     case 'POST album':
@@ -109,9 +113,12 @@ const linkOpens = async (request, env, secret, id) =>
 /** Ahli yang boleh diurus oleh sesi ini; PIN kongsi tidak terhad kepada satu keluarga. */
 const reach = (me, people) => (me.person ? branch(people, me.person) : new Set(people.map((p) => p.id)));
 
-/** Ahli yang PIN-nya boleh dilihat. PIN kongsi anak-anak tidak boleh melihat PIN sesiapa. */
+/**
+ * Ahli yang PIN-nya boleh dilihat dan dihantar. Sub-admin boleh menghantar PIN
+ * adik-beradiknya juga, tetapi bukan pasangan atau keturunan mereka. PIN kongsi anak-anak tidak boleh melihat PIN sesiapa.
+ */
 function pinReach(me, people) {
-  if (me.person) return pinBranch(people, me.person);
+  if (me.person) return new Set([...pinBranch(people, me.person), ...siblings(people, me.person).map((p) => p.id)]);
   return new Set(me.role === 'admin' ? people.map((p) => p.id) : []);
 }
 
@@ -141,10 +148,23 @@ async function givePin(request, env, me, secret, id) {
   if (!target) return fail('Ahli ini sudah dibuang.', 404);
   if (!pinReach(me, people).has(id)) return fail(OUTSIDE, 403);
   if (target.dead) return fail('Ahli ini sudah meninggal dunia.', 400);
-  const pin = await issuePin(env, id, Boolean((await body(request))?.replace));
+  const replace = Boolean((await body(request))?.replace);
+  // Menukar PIN menamatkan sesi orang itu, jadi sub-admin tidak boleh menukar PIN adik-beradiknya.
+  if (replace && !reach(me, people).has(id)) return fail(OUTSIDE, 403);
+  const pin = await issuePin(env, id, replace);
   // PIN lama menamatkan sesinya, jadi orang yang menukar PIN sendiri diberi sesi baru.
   const headers = me.person === id ? { 'Set-Cookie': await makeCookie(secret, id, PERSONAL, pin) } : {};
   return json({ pin }, 200, headers);
+}
+
+async function setSubadmin(request, env, id) {
+  const { on } = (await body(request)) ?? {};
+  if (typeof on !== 'boolean') return fail('Tetapan tidak sah.', 400);
+  if (on && !firstChildren(await allPeople(env)).some((p) => p.id === id)) {
+    return fail('Hanya anak generasi pertama boleh jadi sub-admin.', 400);
+  }
+  const { meta } = await env.DB.prepare('UPDATE people SET subadmin = ? WHERE id = ?').bind(on ? 1 : 0, id).run();
+  return meta.changes ? json({ ok: true }) : fail('Ahli ini sudah dibuang.', 404);
 }
 
 async function saveSetting(request, env, name) {
@@ -192,6 +212,7 @@ async function state(env, me) {
       const item = { ...view(p, me, 'add'), name: upperName(p.name) };
       item.canEdit = me.can.includes('edit') && mine.has(p.id);
       item.canDelete &&= mine.has(p.id) && p.id !== me.person;
+      if (!visible.has(p.id)) delete item.subadmin;
       // `pin` hanya wujud untuk orang yang berhak melihatnya; null bermaksud belum dicipta.
       if (visible.has(p.id)) item.pin = pinOf.get(p.id) ?? null;
       // PIN kongsi anak-anak hanya diberitahu bahawa PIN sudah ada, kerana link berkunci tidak lagi terpakai.
