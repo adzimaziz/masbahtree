@@ -9,6 +9,7 @@ const BAR_TOP = 144;
 const BAR_STEP = 8;
 const BAR_ROOM = 32;
 const ARC = 6;
+const ASIDE = 16;
 
 /** Orang yang berkahwin dengan `person`, atau dengan pasangannya jika dia sendiri yang disambung. */
 export function family(people, person) {
@@ -44,7 +45,7 @@ export function founders(people, name = '') {
 /** Anak-anak generasi pertama. Hanya mereka boleh dijadikan sub-admin oleh admin. */
 export function firstChildren(people) {
   const top = new Set(founders(people).map((p) => p.id));
-  return people.filter((p) => top.has(p.parent));
+  return people.filter((p) => top.has(p.parent) && !p.outside);
 }
 
 /** Adik-beradik yang boleh dihantar PIN oleh `id`; kosong jika dia bukan sub-admin. */
@@ -57,6 +58,7 @@ export function siblings(people, id) {
 export function parentsOf(people, person) {
   const parent = people.find((p) => p.id === person.parent);
   if (!parent) return [];
+  if (person.outside) return [parent];
   const { hub, partners } = family(people, parent);
   if (parent !== hub) return [hub, parent];
   return partners.length === 1 ? [hub, partners[0]] : [hub];
@@ -82,7 +84,7 @@ function stack(groups) {
  * duduk di tengah. Anak setiap perkahwinan berada di bawah pasangan masing-masing.
  * @returns {{width: number, height: number, nodes: {person: object, x: number, y: number}[], lines: number[][]}}
  *   x ialah tengah lajur. Setiap garisan ialah
- *   [x1, y1, x2, y2, nomborPerkahwinan, sudahBercerai].
+ *   [x1, y1, x2, y2, nomborPerkahwinan, sudahBercerai, perkahwinanLama].
  */
 export function layout(people) {
   const ids = new Set(people.map((p) => p.id));
@@ -124,13 +126,21 @@ export function layout(people) {
     if (partners.length !== 1) {
       marriages.push({ parents: [person.id], x: hubX, from: top + CENTRE, tone: many ? partners.length : 0 });
     }
+    // Anak perkahwinan lama turun dari ibu atau bapanya seorang, sedikit ke tepi supaya tidak
+    // bertindih dengan garisan perkahwinan sekarang.
+    couple.forEach((p, i) => {
+      const x = xOf.get(p.id);
+      const side = Math.sign(x - hubX) || -1;
+      marriages.push({ parents: [p.id], x: x + side * ASIDE, from: top + CENTRE, tone: partners.length + 1 + i, outside: true });
+    });
 
     const groups = marriages
       .sort((a, b) => a.x - b.x)
       .map((marriage) => {
         const branches = [];
         for (const child of people) {
-          if (marriage.parents.includes(child.parent) && !placed.has(child.id)) branches.push(place(child, depth + 1));
+          if (Boolean(child.outside) !== Boolean(marriage.outside) || placed.has(child.id)) continue;
+          if (marriage.parents.includes(child.parent)) branches.push(place(child, depth + 1));
         }
         return { ...marriage, branches, width: branches.reduce((sum, b) => sum + b.width, 0) };
       })
@@ -158,12 +168,12 @@ export function layout(people) {
     }
     const levels = stack(groups);
     levels.forEach((group, i) => {
-      const { anchors } = group;
+      const { anchors, outside = false } = group;
       const step = Math.min(BAR_STEP, BAR_ROOM / (levels.length - 1));
       const bar = top + (levels.length > 1 ? BAR_TOP + i * step : BAR);
-      lines.push([group.x, group.from, group.x, bar, group.tone]);
-      lines.push([Math.min(group.x, ...anchors), bar, Math.max(group.x, ...anchors), bar, group.tone]);
-      for (const x of anchors) lines.push([x, bar, x, top + ROW + PAD, group.tone]);
+      lines.push([group.x, group.from, group.x, bar, group.tone, false, outside]);
+      lines.push([Math.min(group.x, ...anchors), bar, Math.max(group.x, ...anchors), bar, group.tone, false, outside]);
+      for (const x of anchors) lines.push([x, bar, x, top + ROW + PAD, group.tone, false, outside]);
     });
 
     return {

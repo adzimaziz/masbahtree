@@ -34,7 +34,8 @@ function relatives(people, me) {
   const partners = people.filter((p) => p.spouse === hub);
   const parents = me.spouse ? [me.id, ...(partners.length === 1 ? [hub] : [])] : [hub, ...partners.map((p) => p.id)];
   const married = me.spouse ? !me.divorced : partners.some((p) => !p.divorced);
-  const children = people.filter((p) => parents.includes(p.parent));
+  const gone = (id) => people.some((p) => p.id === id && p.id !== me.id && p.divorced);
+  const children = people.filter((p) => parents.includes(p.parent) && !(p.outside && (gone(p.parent) || (me.spouse && p.parent !== me.id))));
   const inLaws = people.filter((p) => !p.divorced && children.some((c) => c.id === p.spouse));
   const family = new Set(children.flatMap((c) => [...below(people, c.id)]));
   const further = [...family].some((id) => people.find((p) => p.id === id)?.parent && !children.some((c) => c.id === id));

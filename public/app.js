@@ -163,6 +163,7 @@ const isFounder = (p) => founders(app.data.people).some((q) => q.id === p.id);
 function relation(p) {
   if (person(p.spouse)) return `${p.divorced ? 'Bekas pasangan' : 'Pasangan'} ${person(p.spouse).name}`;
   const parents = parentsOf(app.data.people, p);
+  if (p.outside && parents.length) return `Anak ${parents[0].name} (perkahwinan lama)`;
   if (parents.length) return `Anak ${parents.map((q) => q.name).join(' dan ')}`;
   return isFounder(p) ? 'Generasi pertama' : 'Belum disambung dalam pokok';
 }
@@ -181,10 +182,10 @@ const matches = () => {
  */
 function drawLines(lines) {
   const groups = new Map();
-  for (const [a, b, c, d, tone, ended] of lines) {
+  for (const [a, b, c, d, tone, ended, outside] of lines) {
     const level = Math.floor(Math.min(b, d) / ROW);
     const couple = Math.max(b, d) <= level * ROW + CENTRE;
-    const key = `${couple ? 'ikat' : 'turun'} tone-${tone % 5}${ended ? ' ended' : ''}" style="--tahap:${level}`;
+    const key = `${couple ? 'ikat' : 'turun'} ${outside ? 'lama' : `tone-${tone % 5}`}${ended ? ' ended' : ''}" style="--tahap:${level}`;
     groups.set(key, `${groups.get(key) ?? ''}M${a} ${b}L${c} ${d}`);
   }
   return [...groups].map(([key, d]) => `<path class="${key}" d="${d}"/>`).join('');
@@ -750,6 +751,7 @@ function openCard(p) {
     ['Tahun lahir', esc(p.born)],
     ['Meninggal dunia', p.dead && esc(p.died ?? 'Ya')],
     ['Perkahwinan', marriages(p)],
+    [`Pasangan lama ${esc(person(p.parent)?.name)}`, esc(p.former)],
     ['No telefon', phone],
     ['Alamat', esc(p.address)],
     ['Nota', esc(p.note)],
@@ -765,11 +767,12 @@ function openForm(p, relation = {}) {
   const first = !app.data.people.length;
   app.form = p
     ? { ...p, kind: p.spouse ? 'pasangan' : p.parent ? 'anak' : 'akar', who: p.spouse ?? p.parent ?? '' }
-    : { id: null, with: '', name: '', born: '', phone: '', address: '', note: '', photo: null, dead: 0, died: '', divorced: 0, kind: first ? 'akar' : 'anak', who: '', ...relation };
+    : { id: null, with: '', name: '', born: '', phone: '', address: '', note: '', photo: null, former: '', dead: 0, died: '', divorced: 0, kind: first ? 'akar' : 'anak', who: '', ...relation };
   if (p?.parent && person(p.parent)) {
     const { hub, partners } = family(app.data.people, person(p.parent));
     // Dengan dua pasangan atau lebih, borang bertanya ibu dan bapa secara berasingan.
-    if (partners.length > 1) Object.assign(app.form, { who: hub.id, with: p.parent === hub.id ? UNSURE : p.parent });
+    if (p.outside) app.form.with = OLD + p.parent;
+    else if (partners.length > 1) Object.assign(app.form, { who: hub.id, with: p.parent === hub.id ? UNSURE : p.parent });
   }
   drawForm();
   // Ambil awal supaya menu kongsi phone terus terbuka bila butang ditekan.
@@ -777,6 +780,9 @@ function openForm(p, relation = {}) {
 }
 
 const UNSURE = 'belum-pasti';
+// Diikuti id menantu: anak menantu itu dengan pasangan lamanya, yang tiada dalam pokok.
+const OLD = 'lama:';
+const isOld = (f) => f.kind === 'anak' && Boolean(f.with?.startsWith(OLD));
 const option = (value, label, selected) =>
   `<option value="${esc(value)}" ${selected ? 'selected' : ''}>${esc(label)}</option>`;
 
@@ -789,9 +795,19 @@ function partnerField(f) {
   if (f.kind === 'pasangan') {
     return chosen === hub ? '' : say(`${chosen.name} disambung melalui ${hub.name}, jadi ahli ini akan jadi pasangan ${hub.name}.`);
   }
-  if (chosen !== hub) return say(`Ibu bapa: ${hub.name} dan ${chosen.name}`);
-  if (partners.length < 2) return partners.length ? say(`Ibu bapa: ${hub.name} dan ${partners[0].name}`) : '';
-  return `<label for="with">Dengan pasangan mana<select id="with" required>${option('', 'Pilih pasangan', !f.with)}${partners.map((p) => option(p.id, p.name, f.with === p.id)).join('')}${option(UNSURE, 'Belum pasti', f.with === UNSURE)}</select></label>`;
+  const old = (p) => option(OLD + p.id, `Perkahwinan lama ${p.name}`, f.with === OLD + p.id);
+  const former = isOld(f)
+    ? `<label for="former">Nama pasangan lama (tak wajib)<input id="former" maxlength="60" autocomplete="off" autocapitalize="characters" value="${esc(f.former)}"></label>${say(`Dia akan disambung kepada ${person(f.with.slice(OLD.length))?.name} sahaja.`)}`
+    : '';
+  if (chosen !== hub) {
+    return `<label for="with">Anak ${esc(chosen.name)} dengan siapa<select id="with">${option('', hub.name, !f.with)}${old(chosen)}</select></label>${former}`;
+  }
+  if (partners.length < 2 && !former) {
+    if (!partners.length) return '';
+    const [{ name }] = partners;
+    return say(`Ibu bapa: ${hub.name} dan ${name}. Kalau dia anak perkahwinan lama ${name}, pilih ${name} di atas.`);
+  }
+  return `<label for="with">Dengan pasangan mana<select id="with" required>${option('', 'Pilih pasangan', !f.with)}${partners.map((p) => option(p.id, p.name, f.with === p.id)).join('')}${partners.map(old).join('')}${option(UNSURE, 'Belum pasti', f.with === UNSURE)}</select></label>${former}`;
 }
 
 const marriageField = (f) =>
@@ -800,7 +816,7 @@ const marriageField = (f) =>
     : '';
 
 /** Anak disambung kepada pasangan yang dipilih; itu yang menentukan perkahwinannya. */
-const parentId = (f) => (f.with && f.with !== UNSURE ? f.with : f.who);
+const parentId = (f) => (isOld(f) ? f.with.slice(OLD.length) : f.with && f.with !== UNSURE ? f.with : f.who);
 
 const currentPhoto = (f) => f.preview ?? (f.photo && photoUrl(f.photo));
 
@@ -951,6 +967,8 @@ async function savePerson() {
       divorced: Boolean(f.divorced),
       parent: f.kind === 'anak' ? parentId(f) : null,
       spouse: f.kind === 'pasangan' ? f.who : null,
+      outside: isOld(f),
+      former: isOld(f) ? f.former : '',
       version: f.version,
     }, app.keys[f.id]);
     let message = `${f.name.trim().toUpperCase()} disimpan`;
@@ -1421,7 +1439,7 @@ document.addEventListener('input', ({ target }) => {
     app.query = target.value;
     $('#results').innerHTML = matches();
     glaze();
-  } else if (app.form && ['name', 'kind', 'who', 'with', 'born', 'dead', 'died', 'divorced', 'phone', 'address', 'note'].includes(target.id)) {
+  } else if (app.form && ['name', 'kind', 'who', 'with', 'former', 'born', 'dead', 'died', 'divorced', 'phone', 'address', 'note'].includes(target.id)) {
     app.form[target.id] = target.value;
     app.form.changed = true;
     if (target.id === 'kind') {
@@ -1429,8 +1447,8 @@ document.addEventListener('input', ({ target }) => {
       $('label[for=who]').hidden = root;
       $('#who').required = !root;
     }
-    if (target.id === 'kind' || target.id === 'who') {
-      app.form.with = '';
+    if (['kind', 'who', 'with'].includes(target.id)) {
+      if (target.id !== 'with') app.form.with = '';
       $('#partner').innerHTML = partnerField(app.form) + marriageField(app.form);
     }
     if (target.id === 'dead') $('label[for=died]').hidden = !target.value;

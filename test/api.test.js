@@ -184,16 +184,16 @@ test('a sent link lets the third level edit that one page, and nothing else', as
 
 test('a second marriage keeps earlier children with the first spouse', async () => {
   const call = await member();
-  const nasir = await add(call, { name: 'Nasir' });
-  const liza = await add(call, { name: 'Liza', spouse: nasir });
-  const child = await add(call, { name: 'Anak', parent: nasir });
-  const other = await add(call, { name: 'Kedua', spouse: nasir });
-  const unsure = await add(call, { name: 'Belum pasti', parent: nasir });
+  const ayah = await add(call, { name: 'Ayah' });
+  const ibu = await add(call, { name: 'Ibu', spouse: ayah });
+  const child = await add(call, { name: 'Anak', parent: ayah });
+  const other = await add(call, { name: 'Kedua', spouse: ayah });
+  const unsure = await add(call, { name: 'Belum pasti', parent: ayah });
   const second = await add(call, { name: 'Anak kedua', parent: other });
-  await add(call, { name: 'Ketiga', spouse: nasir });
+  await add(call, { name: 'Ketiga', spouse: ayah });
   const { people } = (await call('GET', 'state')).data;
   const parent = (id) => people.find((p) => p.id === id).parent;
-  assert.deepEqual([parent(child), parent(unsure), parent(second)], [liza, nasir, other]);
+  assert.deepEqual([parent(child), parent(unsure), parent(second)], [ibu, ayah, other]);
 });
 
 test('deaths and divorces are kept, and old apps cannot wipe them', async () => {
