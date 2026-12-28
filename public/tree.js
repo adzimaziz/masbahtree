@@ -16,6 +16,31 @@ export function family(people, person) {
   return { hub, partners: people.filter((p) => p.spouse === hub.id && p.id !== hub.id) };
 }
 
+/** Semua yang disambung di bawah seseorang, termasuk dirinya dan pasangannya. */
+export function below(people, id) {
+  const found = new Set([id]);
+  let size;
+  do {
+    size = found.size;
+    for (const p of people) if (found.has(p.parent) || found.has(p.spouse)) found.add(p.id);
+  } while (found.size > size);
+  return found;
+}
+
+/**
+ * Generasi pertama: pasangan di puncak pokok yang paling besar. `name` ialah nama keluarga,
+ * dan ahli pasangan itu yang memakainya didahulukan. Ahli lain tanpa hubungan bukan generasi pertama.
+ */
+export function founders(people, name = '') {
+  const roots = people.filter((p) => !p.parent && !p.spouse);
+  const sizes = new Map(roots.map((p) => [p, below(people, p.id).size]));
+  const top = roots.reduce((best, p) => (!best || sizes.get(p) > sizes.get(best) ? p : best), null);
+  if (!top) return [];
+  const couple = [top, ...family(people, top).partners];
+  const isNamed = (p) => p.name?.toUpperCase().split(/\s+/)[0] === name.toUpperCase();
+  return couple.sort((a, b) => isNamed(b) - isNamed(a));
+}
+
 /** Ibu bapa yang diketahui. `parent` pasangan bermaksud anak daripada perkahwinan itu. */
 export function parentsOf(people, person) {
   const parent = people.find((p) => p.id === person.parent);

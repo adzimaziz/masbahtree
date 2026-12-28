@@ -1,3 +1,5 @@
+import { founders } from './tree.js';
+
 export const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 export const initials = (name) =>
@@ -41,9 +43,11 @@ const fruit = (person, i) => {
   return `<g class="buah" style="--giliran:${i}"><circle cx="${x}" cy="${y}" r="23" fill="#fff"/>${face}</g>`;
 };
 
-/** Pokok hiasan; ahli yang ada gambar didahulukan. */
+/** Pokok hiasan: Masbah sentiasa di tengah atas, kemudian ahli yang ada gambar. */
 export const hero = (people = []) => {
-  const shown = [...people].sort((a, b) => !!b.photo - !!a.photo).slice(0, SPOTS.length);
+  const [first] = founders(people, 'Masbah');
+  const rest = people.filter((p) => p !== first).sort((a, b) => !!b.photo - !!a.photo);
+  const shown = (first ? [first, ...rest] : rest).slice(0, SPOTS.length);
   return `<div class="card hero"><h1>Keluarga Masbah</h1>
 <svg viewBox="0 0 360 260" aria-hidden="true">
 <defs><radialGradient id="daun" cx=".35" cy=".25" r=".8"><stop stop-color="#eafaff"/><stop offset=".35" stop-color="#7fd0e6"/><stop offset="1" stop-color="#1b7aa6"/></radialGradient>

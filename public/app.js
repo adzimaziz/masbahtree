@@ -1,7 +1,7 @@
 import { esc, hero, icon, initials, photoUrl } from './art.js';
 import { glaze } from './glass.js';
 import { cropper, shrink } from './photo.js';
-import { CENTRE, family, layout, parentsOf, ROW } from './tree.js';
+import { below, CENTRE, family, founders, layout, parentsOf, ROW } from './tree.js';
 
 const PIN_LENGTH = 6;
 const EMPTY = { role: null, can: [], people: [], album: [] };
@@ -130,11 +130,13 @@ const summary = (p) => [relation(p), years(p)].filter(Boolean).join('. ');
 const badges = (p) =>
   [p.dead && 'Arwah', p.spouse && p.divorced && 'Bercerai'].filter(Boolean).map((text) => `<i>${text}</i>`).join('');
 
+const isFounder = (p) => founders(app.data.people).some((q) => q.id === p.id);
+
 function relation(p) {
   if (person(p.spouse)) return `${p.divorced ? 'Bekas pasangan' : 'Pasangan'} ${person(p.spouse).name}`;
   const parents = parentsOf(app.data.people, p);
   if (parents.length) return `Anak ${parents.map((q) => q.name).join(' dan ')}`;
-  return 'Generasi pertama';
+  return isFounder(p) ? 'Generasi pertama' : 'Belum disambung dalam pokok';
 }
 
 const row = (p) => `<button class="row" data-person="${esc(p.id)}">${face(p)}<span><b>${esc(p.name)}</b><br>
@@ -371,16 +373,6 @@ function followLink() {
 
 /* ---------- Borang ahli ---------- */
 
-function below(id) {
-  const found = new Set([id]);
-  let size;
-  do {
-    size = found.size;
-    for (const p of app.data.people) if (found.has(p.parent) || found.has(p.spouse)) found.add(p.id);
-  } while (found.size > size);
-  return found;
-}
-
 function openSheet(html) {
   document.body.append($('#toast'));
   sheet.innerHTML = html;
@@ -482,19 +474,21 @@ function portraitField(f) {
 
 function drawForm() {
   const f = app.form;
-  const hidden = f.id ? below(f.id) : new Set();
+  const hidden = f.id ? below(app.data.people, f.id) : new Set();
   const choices = app.data.people.filter((p) => !hidden.has(p.id));
   const linked = hidden.size > 1;
   const full = can(f.id ? 'edit' : 'add');
   const kinds = [
     ['anak', 'Anak kepada'],
     ['pasangan', 'Pasangan kepada'],
-    ['akar', 'Generasi pertama atau belum pasti'],
   ];
+  // Ahli lama yang belum ada hubungan boleh disimpan begitu sehingga ada orang menyambungnya.
+  if (f.id && !f.parent && !f.spouse) kinds.push(['akar', 'Belum disambung']);
+  const top = f.id ? !f.parent && !f.spouse && isFounder(f) : !app.data.people.length;
   const details = full
-    ? `<label for="kind">Hubungan<select id="kind">${kinds.map(([v, t]) => option(v, t, f.kind === v)).join('')}</select></label>
+    ? `${top ? '<p class="soft" style="margin-top:14px">Generasi pertama</p>' : `<label for="kind">Hubungan<select id="kind">${kinds.map(([v, t]) => option(v, t, f.kind === v)).join('')}</select></label>
 <label for="who" ${f.kind === 'akar' ? 'hidden' : ''}>Siapa<select id="who" ${f.kind === 'akar' ? '' : 'required'}>${option('', 'Pilih nama', !f.who)}${choices.map((p) => option(p.id, p.name, f.who === p.id)).join('')}</select></label>
-<div id="partner">${partnerField(f)}${marriageField(f)}</div>
+<div id="partner">${partnerField(f)}${marriageField(f)}</div>`}
 ${f.id && marriages(f) ? `<p class="soft" style="margin-top:14px">Perkahwinan: ${marriages(f).replaceAll('<br>', ', ')}. Untuk tukar status bercerai, buka halaman pasangan itu.</p>` : ''}
 <label for="born">Tahun lahir (tak wajib)<input id="born" type="number" inputmode="numeric" min="1800" max="${new Date().getFullYear()}" value="${esc(f.born)}"></label>
 <label for="dead">Status<select id="dead">${option('', 'Masih hidup', !f.dead)}${option('1', 'Meninggal dunia', f.dead)}</select></label>
