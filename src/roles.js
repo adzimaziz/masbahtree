@@ -1,5 +1,5 @@
 /**
- * Tiga level PIN. Untuk ubah siapa boleh buat apa, tukar senarai `can` sahaja.
+ * Tiga PIN kongsi. Untuk ubah siapa boleh buat apa, tukar senarai `can` sahaja.
  * Semua level boleh tengok; senarai kosong bermaksud tengok sahaja.
  * Link yang dihantar admin atau anak-anak membenarkan penerima ubah nama, gambar, no telefon,
  * alamat dan nota pada satu halaman itu sahaja, walaupun dengan PIN ahli.
@@ -16,6 +16,13 @@ export const ROLES = {
   anak: { secret: 'ANAK_PIN', can: ['add', 'edit', 'rename', 'portrait'] },
   ahli: { secret: 'AHLI_PIN', can: [] },
 };
+
+/**
+ * PIN peribadi seorang ahli. Kebenarannya hanya terpakai pada dirinya, pasangannya dan
+ * keturunannya; had itu disemak dalam `branch` di people.js.
+ */
+export const PERSONAL = 'waris';
+export const PERSONAL_CAN = ['add', 'edit', 'rename', 'portrait'];
 
 export const isRole = (role) => Object.hasOwn(ROLES, role);
 

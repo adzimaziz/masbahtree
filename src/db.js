@@ -10,6 +10,8 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS photos (
     id TEXT PRIMARY KEY, kind TEXT NOT NULL, data BLOB NOT NULL,
     owner TEXT NOT NULL, created INTEGER NOT NULL)`,
+  // PIN peribadi. Jadual berasingan supaya PIN tidak pernah terbawa bersama maklumat ahli.
+  `CREATE TABLE IF NOT EXISTS pins (person TEXT PRIMARY KEY, pin TEXT NOT NULL UNIQUE, created INTEGER NOT NULL)`,
 ];
 
 // Lajur yang ditambah selepas apps mula digunakan. Tambah di hujung sahaja; data lama kekal.

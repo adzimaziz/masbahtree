@@ -1,7 +1,7 @@
-import { clearCookie, hasLinkKey, linkKey, login, readSession } from './auth.js';
+import { anakClosed, clearCookie, hasLinkKey, issuePin, linkKey, login, makeCookie, readSession } from './auth.js';
 import { prepare } from './db.js';
-import { checkPerson, upperName } from './people.js';
-import { pinsReady } from './roles.js';
+import { branch, checkPerson, pinBranch, upperName } from './people.js';
+import { PERSONAL, pinsReady } from './roles.js';
 
 const MAX_PHOTO = 1_000_000;
 const MAX_JSON = 10_000;
@@ -15,6 +15,8 @@ const NEEDS = {
   'PUT people/:id': 'rename',
   'PUT people/:id/photo': 'portrait',
   'GET people/:id/link': 'rename',
+  'POST people/:id/pin': 'rename',
+  'PUT settings/:id': 'deleteAny',
   'POST album': 'album',
   'DELETE album/:id': 'album',
 };
@@ -52,6 +54,7 @@ async function api(request, env, url) {
   if (route === 'POST login') {
     const result = await login(request, env, secret, (await body(request))?.pin ?? '');
     if (result.error === 'limit') return fail('Terlalu banyak cubaan. Tunggu 15 minit.', 429);
+    if (result.error === 'closed') return fail('PIN anak-anak sudah ditutup. Guna PIN sendiri, atau minta daripada admin.', 401);
     if (result.error) return fail('PIN salah. Cuba lagi.', 401);
     return json({ ok: true }, 200, { 'Set-Cookie': result.cookie });
   }
@@ -61,7 +64,8 @@ async function api(request, env, url) {
   if (!me) return fail('Masukkan PIN dahulu.', 401);
 
   const needed = NEEDS[route];
-  if (needed && !me.can.includes(needed) && !(LINKED.has(route) && (await hasLinkKey(request, secret, id)))) {
+  const linked = LINKED.has(route) && (await linkOpens(request, env, secret, id));
+  if (needed && !me.can.includes(needed) && !linked) {
     return fail('PIN anda tidak dibenarkan buat perkara ini.', 403);
   }
 
@@ -71,13 +75,19 @@ async function api(request, env, url) {
     case 'POST people':
       return addPerson(request, env, me);
     case 'PUT people/:id':
-      return editPerson(request, env, me, id);
+      return editPerson(request, env, me, id, linked);
     case 'DELETE people/:id':
       return removePerson(env, me, id);
     case 'PUT people/:id/photo':
-      return setPortrait(request, env, me, id);
+      return setPortrait(request, env, me, id, linked);
     case 'GET people/:id/link':
+      // PIN peribadi menghantar PIN, bukan link berkunci.
+      if (me.person) return fail(OUTSIDE, 403);
       return json({ key: await linkKey(secret, id) });
+    case 'POST people/:id/pin':
+      return givePin(request, env, me, secret, id);
+    case 'PUT settings/:id':
+      return saveSetting(request, env, id);
     case 'POST album':
       return addToAlbum(request, env, me);
     case 'DELETE album/:id':
@@ -87,6 +97,66 @@ async function api(request, env, url) {
     default:
       return fail('Tidak dijumpai.', 404);
   }
+}
+
+const OUTSIDE = 'PIN anda hanya untuk halaman sendiri, pasangan dan keturunan anda.';
+
+/** Link berkunci lama terpakai sehingga orang itu mendapat PIN sendiri. */
+const linkOpens = async (request, env, secret, id) =>
+  (await hasLinkKey(request, secret, id)) &&
+  !(await env.DB.prepare('SELECT 1 AS n FROM pins WHERE person = ?').bind(id).first('n'));
+
+/** Ahli yang boleh diurus oleh sesi ini; PIN kongsi tidak terhad kepada satu keluarga. */
+const reach = (me, people) => (me.person ? branch(people, me.person) : new Set(people.map((p) => p.id)));
+
+/** Ahli yang PIN-nya boleh dilihat. PIN kongsi anak-anak tidak boleh melihat PIN sesiapa. */
+function pinReach(me, people) {
+  if (me.person) return pinBranch(people, me.person);
+  return new Set(me.role === 'admin' ? people.map((p) => p.id) : []);
+}
+
+/**
+ * Dengan PIN peribadi, hubungan hanya boleh diubah di dalam keluarga sendiri. Perubahan juga tidak
+ * boleh meluaskan akses, contohnya dengan menyambung diri kepada keluarga lain.
+ */
+function staysInBranch(me, people, saved, before) {
+  if (!me.person) return true;
+  const mine = branch(people, me.person);
+  const anchor = saved.parent ?? saved.spouse;
+  const oldAnchor = before && (before.parent ?? before.spouse);
+  if (!before || anchor !== oldAnchor || saved.spouse !== before.spouse) {
+    if (!mine.has(anchor) || (before && (before.id === me.person || !mine.has(oldAnchor)))) return false;
+  }
+  const others = people.filter((p) => p.id !== saved.id);
+  const partners = others.filter((p) => saved.spouse && p.spouse === saved.spouse);
+  const pinned = before?.spouse !== saved.spouse && partners.length === 1 ? partners[0].id : null;
+  const after = others.map((p) => (pinned && p.parent === saved.spouse ? { ...p, parent: pinned } : p));
+  const next = branch([...after, saved], me.person);
+  return next.has(saved.id) && [...next].every((id) => id === saved.id || mine.has(id));
+}
+
+async function givePin(request, env, me, secret, id) {
+  const people = await allPeople(env);
+  const target = people.find((p) => p.id === id);
+  if (!target) return fail('Ahli ini sudah dibuang.', 404);
+  if (!pinReach(me, people).has(id)) return fail(OUTSIDE, 403);
+  if (target.dead) return fail('Ahli ini sudah meninggal dunia.', 400);
+  const pin = await issuePin(env, id, Boolean((await body(request))?.replace));
+  // PIN lama menamatkan sesinya, jadi orang yang menukar PIN sendiri diberi sesi baru.
+  const headers = me.person === id ? { 'Set-Cookie': await makeCookie(secret, id, PERSONAL, pin) } : {};
+  return json({ pin }, 200, headers);
+}
+
+async function saveSetting(request, env, name) {
+  if (name !== 'anak') return fail('Tidak dijumpai.', 404);
+  const { closed } = (await body(request)) ?? {};
+  if (typeof closed !== 'boolean') return fail('Tetapan tidak sah.', 400);
+  await env.DB.prepare(
+    `INSERT INTO settings VALUES ('anak_closed', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+  )
+    .bind(closed ? '1' : '0')
+    .run();
+  return json({ ok: true });
 }
 
 const body = async (request) => {
@@ -104,14 +174,28 @@ const view = ({ owner, ...item }, me, needed) => ({
 });
 
 async function state(env, me) {
-  const [people, album] = await Promise.all([
+  const [people, pins, closed, album] = await Promise.all([
     allPeople(env),
+    env.DB.prepare('SELECT person, pin FROM pins').all(),
+    anakClosed(env),
     env.DB.prepare(`SELECT id, owner, created FROM photos WHERE kind = 'album' ORDER BY created DESC, id`).all(),
   ]);
+  const mine = reach(me, people);
+  const visible = pinReach(me, people);
+  const pinOf = new Map(pins.results.map(({ person, pin }) => [person, pin]));
   return json({
     role: me.role,
     can: me.can,
-    people: people.map((p) => ({ ...view(p, me, 'add'), name: upperName(p.name) })),
+    me: me.person ?? null,
+    ...(me.role === 'admin' && { anakClosed: closed }),
+    people: people.map((p) => {
+      const item = { ...view(p, me, 'add'), name: upperName(p.name) };
+      item.canEdit = me.can.includes('edit') && mine.has(p.id);
+      item.canDelete &&= mine.has(p.id) && p.id !== me.person;
+      // `pin` hanya wujud untuk orang yang berhak melihatnya; null bermaksud belum dicipta.
+      if (visible.has(p.id)) item.pin = pinOf.get(p.id) ?? null;
+      return item;
+    }),
     album: album.results.map((p) => view(p, me, 'album')),
   });
 }
@@ -122,6 +206,7 @@ async function addPerson(request, env, me) {
   const { value, error } = checkPerson(await body(request), people);
   if (error) return fail(error, 400);
   const id = crypto.randomUUID();
+  if (!staysInBranch(me, people, { ...value, id })) return fail(OUTSIDE, 403);
   const insert = env.DB.prepare(
     `INSERT INTO people (id, name, born, parent, spouse, phone, address, note, dead, died, divorced, owner, created)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -157,21 +242,24 @@ function keepFirstMarriage(env, people, hub) {
   ];
 }
 
-async function editPerson(request, env, me, id) {
+async function editPerson(request, env, me, id, linked) {
   const input = await body(request);
   const people = await allPeople(env);
   const current = people.find((p) => p.id === id);
   if (!current) return fail('Ahli ini sudah dibuang.', 404);
+  const full = me.can.includes('edit') && reach(me, people).has(id);
+  if (!full && !linked) return fail(OUTSIDE, 403);
   // Medan yang tidak dihantar (contohnya oleh apps versi lama di phone) kekal seperti asal.
   const { phone = current.phone, address = current.address, note = current.note } = input ?? {};
   const { dead = current.dead, died = current.died, divorced = current.divorced } = input ?? {};
   const details = { name: input?.name, phone, address, note };
   // Tanpa kebenaran `edit`, hubungan, tahun lahir dan status juga kekal seperti asal.
-  const wanted = me.can.includes('edit')
+  const wanted = full
     ? { ...input, ...details, dead, died, divorced }
     : { ...current, ...details };
   const { value, error } = checkPerson(wanted, people, id);
   if (error) return fail(error, 400);
+  if (full && !staysInBranch(me, people, { ...current, ...value }, current)) return fail(OUTSIDE, 403);
   const saved = await env.DB.prepare(
     `UPDATE people SET name = ?, born = ?, parent = ?, spouse = ?, phone = ?, address = ?, note = ?,
        dead = ?, died = ?, divorced = ?, version = version + 1
@@ -201,8 +289,10 @@ async function editPerson(request, env, me, id) {
 }
 
 async function removePerson(env, me, id) {
-  const person = await env.DB.prepare('SELECT owner, photo FROM people WHERE id = ?').bind(id).first();
+  const people = await allPeople(env);
+  const person = people.find((p) => p.id === id);
   if (!person) return json({ ok: true });
+  if (!reach(me, people).has(id) || id === me.person) return fail(OUTSIDE, 403);
   if (!mayDelete(me, person.owner)) return fail('Hanya admin atau orang yang menambah boleh buang.', 403);
   const gone = await env.DB.prepare(
     `DELETE FROM people WHERE id = ?1
@@ -211,7 +301,10 @@ async function removePerson(env, me, id) {
     .bind(id)
     .run();
   if (!gone.meta.changes) return fail('Ahli ini ada anak atau pasangan dalam pokok. Ubah mereka dahulu.', 409);
-  if (person.photo) await env.DB.prepare('DELETE FROM photos WHERE id = ?').bind(person.photo).run();
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM pins WHERE person = ?').bind(id),
+    env.DB.prepare('DELETE FROM photos WHERE id = ?').bind(person.photo),
+  ]);
   return json({ ok: true });
 }
 
@@ -232,11 +325,12 @@ const insertPhoto = (env, id, kind, data, me) =>
     Date.now(),
   );
 
-async function setPortrait(request, env, me, personId) {
+async function setPortrait(request, env, me, personId, linked) {
   const data = await readPhoto(request);
   if (!data) return fail('Gambar tidak sah atau terlalu besar.', 400);
-  const person = await env.DB.prepare('SELECT id FROM people WHERE id = ?').bind(personId).first();
-  if (!person) return fail('Ahli ini sudah dibuang.', 404);
+  const people = await allPeople(env);
+  if (!people.some((p) => p.id === personId)) return fail('Ahli ini sudah dibuang.', 404);
+  if (!linked && !reach(me, people).has(personId)) return fail(OUTSIDE, 403);
   const id = crypto.randomUUID();
   await env.DB.batch([
     insertPhoto(env, id, 'ahli', data, me),

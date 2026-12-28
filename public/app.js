@@ -3,9 +3,11 @@ import { glaze } from './glass.js';
 import { cropper, shrink } from './photo.js';
 import { below, CENTRE, family, founders, layout, parentsOf, ROW } from './tree.js';
 
-const PIN_LENGTH = 6;
-const EMPTY = { role: null, can: [], people: [], album: [] };
-const LEVELS = { admin: 'Admin', anak: 'Anak-anak', ahli: 'Ahli keluarga' };
+// PIN kongsi 6 digit, PIN peribadi 8 digit.
+const SHARED_PIN = 6;
+const PIN_LENGTH = 8;
+const EMPTY = { role: null, can: [], me: null, people: [], album: [] };
+const LEVELS = { admin: 'Admin', anak: 'Anak-anak', ahli: 'Ahli keluarga (tengok sahaja)' };
 const $ = (selector) => document.querySelector(selector);
 const view = $('#view');
 const nav = $('#nav');
@@ -23,6 +25,8 @@ const app = {
   message: '',
   busy: false,
   form: null,
+  // Lukis semula helaian yang menunjukkan PIN selepas PIN dicipta atau ditukar.
+  redraw: null,
   installPrompt: null,
   // Kunci link yang pernah dibuka di phone ini: { idAhli: kunci }.
   keys: loadKeys(),
@@ -189,7 +193,7 @@ const screens = {
     const withPhoto = people.filter((p) => p.photo).length;
     const newest = [...people].sort((a, b) => b.created - a.created).slice(0, 3);
     const share = `<div class="card"><div class="row"><span class="accent">${icon('ahli')}</span>
-<p>Sesiapa yang ada link dan PIN boleh masuk. ${can('rename') ? 'PIN ahli hanya boleh tengok.' : 'PIN anda untuk tengok, dan ubah halaman yang dihantar kepada anda sahaja.'}</p></div>
+<p>Sesiapa yang ada link dan PIN boleh masuk. ${app.data.me ? 'Hantar PIN kepada pasangan dan keturunan anda dari halaman mereka.' : can('rename') ? 'PIN ahli hanya boleh tengok.' : 'PIN anda untuk tengok, dan ubah halaman yang dihantar kepada anda sahaja.'}</p></div>
 <button class="btn light wide" data-do="share" style="margin-top:12px">Kongsi link</button></div>`;
     if (!people.length && !can('add')) {
       return `${hero()}<div class="card"><h3>Pokok masih kosong</h3>
@@ -238,16 +242,17 @@ ${can('album') ? '<p class="soft" style="margin-top:6px">Tambah gambar ramai-ram
     return `<h2>Ahli keluarga</h2>
 <label for="search" style="margin-bottom:14px">Cari nama<input id="search" type="search" value="${esc(app.query)}"></label>
 <div class="card list" id="results">${matches()}</div>
-<div class="card"><p style="text-align:center">Level PIN: <b>${esc(LEVELS[app.data.role])}</b></p>
+${pinCard()}<div class="card"><p style="text-align:center">Masuk sebagai <b>${esc(person(app.data.me)?.name ?? LEVELS[app.data.role] ?? '')}</b></p>
+${app.data.me ? '<p class="soft" style="text-align:center;margin-top:4px">Anda boleh ubah halaman sendiri, pasangan dan keturunan anda. Halaman lain untuk tengok sahaja.</p>' : ''}
 <button class="btn light wide" data-do="logout" style="margin-top:12px">Log keluar</button></div>`;
   },
 };
 
 const pinScreen = () => `${hero()}<div class="card pin"><h2>Masukkan PIN</h2>
-${linked() ? '<p class="soft" style="margin-top:6px">Lepas ini terus ke halaman anda.</p>' : ''}
+<p class="soft" style="margin-top:6px">${linked() ? 'Lepas ini terus ke halaman anda.' : 'PIN 6 nombor? Tekan Masuk selepas taip.'}</p>
 <div class="dots ${app.message && !app.pin ? 'salah' : ''}" role="img" aria-label="${app.pin.length} daripada ${PIN_LENGTH} digit">${Array.from({ length: PIN_LENGTH }, (_, i) => `<i class="${i < app.pin.length ? 'on' : ''} ${i === app.pin.length - 1 ? 'baru' : ''}"></i>`).join('')}</div>
 <p role="alert" class="accent">${esc(app.message)}</p>
-<div class="keys">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 0].map((n) => `<button data-key="${n}">${n}</button>`).join('')}<button data-key="padam">Padam</button></div></div>`;
+<div class="keys">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 0].map((n) => `<button data-key="${n}">${n}</button>`).join('')}<button data-key="padam">Padam</button><button data-key="masuk" ${app.pin.length < SHARED_PIN ? 'disabled' : ''}>Masuk</button></div></div>`;
 
 const TABS = [
   ['utama', 'Utama'],
@@ -323,12 +328,12 @@ function toast(message) {
   toastTimer = setTimeout(() => (box.hidden = true), 5000);
 }
 
-async function shareLink(title, text, url) {
+async function shareLink(title, text, url, copyText = false) {
   try {
     if (navigator.share) await navigator.share({ title, text, url });
     else {
-      await navigator.clipboard.writeText(url);
-      toast('Link disalin');
+      await navigator.clipboard.writeText(copyText ? `${text}\n${url}` : url);
+      toast(copyText ? 'Link dan PIN disalin' : 'Link disalin');
     }
   } catch (error) {
     if (error.name !== 'AbortError') toast(`Salin link ini: ${url}`);
@@ -344,7 +349,7 @@ const linked = () => (location.hash.startsWith(LINK) ? location.hash.slice(LINK.
 /** Admin dan anak-anak menghantar link berkunci; ahli hanya boleh kongsi link untuk tengok. */
 const linkKeys = new Map();
 function fetchKey(id) {
-  if (!can('rename')) return Promise.resolve(null);
+  if (app.data.me || !can('rename') || person(id)?.pin) return Promise.resolve(null);
   if (!linkKeys.has(id)) {
     const job = api('GET', `people/${id}/link`).then(({ key }) => key);
     job.catch(() => linkKeys.delete(id));
@@ -386,7 +391,91 @@ function closeSheet() {
   if (sheet.open) sheet.close();
 }
 
-const openPerson = (p) => (can('rename') || app.keys[p.id] ? openForm(p) : openCard(p));
+// Kunci link lama terpakai untuk halaman yang tidak dibuka oleh PIN itu sendiri.
+const openPerson = (p) => (p.canEdit || app.keys[p.id] ? openForm(p) : openCard(p));
+
+/* ---------- PIN peribadi ---------- */
+
+const spaced = (pin) => pin.replace(/^(\d{4})/, '$1 ');
+
+/** `pin` hanya dihantar oleh server untuk orang yang berhak melihatnya. */
+function pinButtons(p) {
+  const id = esc(p.id);
+  if (p.pin) {
+    return `<b class="pin-code">${spaced(p.pin)}</b><button type="button" class="btn light" data-do="send-pin" data-id="${id}">Hantar</button>`;
+  }
+  if (p.dead) return '<span class="soft">Arwah</span>';
+  return `<button type="button" class="btn light" data-do="create-pin" data-id="${id}">Cipta PIN</button>`;
+}
+
+function pinField(p) {
+  if (p?.pin === undefined || (p.dead && !p.pin)) return '';
+  return `<div class="pin-row"><span>${p.id === app.data.me ? 'PIN anda' : 'PIN dia'}</span>${pinButtons(p)}</div>`;
+}
+
+function pinCard() {
+  if (!app.data.people.some((p) => p.pin !== undefined)) return '';
+  const closed = app.data.anakClosed;
+  const shared =
+    closed === undefined
+      ? ''
+      : `<p style="margin-top:16px">PIN kongsi anak-anak: <b>${closed ? 'Ditutup' : 'Masih aktif'}</b></p>
+<p class="soft" style="margin-top:4px">${closed ? 'Semua orang guna PIN sendiri.' : 'PIN ini boleh ubah semua keluarga. Tutup selepas semua anak ada PIN sendiri.'}</p>
+<button class="btn light wide" data-do="toggle-anak" style="margin-top:10px">${closed ? 'Buka semula' : 'Tutup PIN kongsi'}</button>`;
+  return `<div class="card"><h3>PIN keluarga</h3>
+<p class="soft" style="margin-top:4px">Setiap orang ada PIN sendiri, untuk urus halaman dia, pasangan dan keturunannya sahaja.</p>
+<button class="btn wide" data-do="pin-list" style="margin-top:12px">Senarai PIN</button>${shared}</div>`;
+}
+
+function openPins() {
+  app.redraw = openPins;
+  const { scrollTop } = sheet;
+  const people = app.data.people.filter((p) => p.pin !== undefined && !(p.dead && !p.pin));
+  openSheet(`<h2 id="sheet-title">Senarai PIN</h2>
+<p class="soft" style="margin-top:4px">Hantar kepada orangnya sahaja. Sesiapa yang ada PIN ini boleh mengubah halamannya.</p>
+<div class="pin-list">${people.map((p) => `<div class="pin-row"><span>${esc(p.name)}</span>${pinButtons(p)}</div>`).join('')}</div>`);
+  sheet.scrollTop = scrollTop;
+}
+
+async function savePin(button, replace) {
+  const { id } = button.dataset;
+  button.disabled = true;
+  try {
+    const { pin } = await api('POST', `people/${id}/pin`, { replace });
+    const target = person(id);
+    if (target) target.pin = pin;
+    if (app.form?.id === id) app.form.pin = pin;
+    if (sheet.open) app.redraw?.();
+    toast(replace ? 'PIN ditukar. PIN lama tak boleh dipakai lagi.' : 'PIN dicipta. Tekan Hantar untuk beri kepada orangnya.');
+  } catch (error) {
+    button.disabled = false;
+    report(error);
+  }
+}
+
+function sendPin({ dataset }) {
+  const p = person(dataset.id);
+  shareLink(
+    'Keluarga Masbah',
+    `${p.name}, ini PIN anda untuk pokok Keluarga Masbah: ${spaced(p.pin)}\nBuka link ini dan masukkan PIN. Anda boleh ubah halaman sendiri, pasangan dan keturunan anda.`,
+    linkTo(p.id),
+    true,
+  );
+}
+
+async function toggleAnak(button) {
+  const closed = !app.data.anakClosed;
+  if (closed && !sure(button, 'Tekan sekali lagi untuk tutup')) return;
+  button.disabled = true;
+  try {
+    await api('PUT', 'settings/anak', { closed });
+    await refresh();
+    toast(closed ? 'PIN kongsi anak-anak ditutup' : 'PIN kongsi anak-anak dibuka semula');
+  } catch (error) {
+    button.disabled = false;
+    report(error);
+  }
+}
 
 /** Senarai pasangan seseorang, bersama status bercerai atau meninggal. */
 function marriages(p) {
@@ -417,6 +506,7 @@ ${facts.length ? `<dl>${facts.map(([label, value]) => `<dt>${label}</dt><dd>${va
 }
 
 function openForm(p, relation = {}) {
+  app.redraw = drawForm;
   const first = !app.data.people.length;
   app.form = p
     ? { ...p, kind: p.spouse ? 'pasangan' : p.parent ? 'anak' : 'akar', who: p.spouse ?? p.parent ?? '' }
@@ -475,9 +565,12 @@ function portraitField(f) {
 <p class="soft" style="margin-top:6px">Tekan gambar untuk tengok</p></div></div>`;
 }
 
+/** PIN peribadi tidak boleh mengubah kedudukan pemiliknya, atau orang yang disambung di luar keluarganya. */
+const isFixed = (f) => app.data.me && f.id && (f.id === app.data.me || !person(f.spouse ?? f.parent)?.canEdit);
+
 /** Pasangan baru disambung kepada ahli keluarga, jadi halaman menantu cuma ada "+ Anak". */
 const addButtons = (f) => `<div class="actions"><button type="button" class="btn light" data-do="add-relative" data-kind="anak">+ Anak</button>
-${f.spouse ? '' : '<button type="button" class="btn light" data-do="add-relative" data-kind="pasangan">+ Pasangan</button>'}</div>`;
+${f.spouse || person(app.data.me)?.spouse === f.id ? '' : '<button type="button" class="btn light" data-do="add-relative" data-kind="pasangan">+ Pasangan</button>'}</div>`;
 
 function addRelative(button) {
   const { id, changed } = app.form;
@@ -489,9 +582,10 @@ function addRelative(button) {
 function drawForm() {
   const f = app.form;
   const hidden = f.id ? below(app.data.people, f.id) : new Set();
-  const choices = app.data.people.filter((p) => !hidden.has(p.id));
+  const anchor = f.spouse ?? f.parent;
+  const choices = app.data.people.filter((p) => !hidden.has(p.id) && (p.canEdit || p.id === anchor));
   const linked = hidden.size > 1;
-  const full = can(f.id ? 'edit' : 'add');
+  const full = f.id ? f.canEdit : can('add');
   const kinds = [
     ['anak', 'Anak kepada'],
     ['pasangan', 'Pasangan kepada'],
@@ -500,7 +594,7 @@ function drawForm() {
   if (f.id && !f.parent && !f.spouse) kinds.push(['akar', 'Belum disambung']);
   const top = f.id ? !f.parent && !f.spouse && isFounder(f) : !app.data.people.length;
   const details = full
-    ? `${top ? '<p class="soft" style="margin-top:14px">Generasi pertama</p>' : `<label for="kind">Hubungan<select id="kind">${kinds.map(([v, t]) => option(v, t, f.kind === v)).join('')}</select></label>
+    ? `${top || isFixed(f) ? `<p class="soft" style="margin-top:14px">${esc(top ? 'Generasi pertama' : relation(f))}</p>` : `<label for="kind">Hubungan<select id="kind">${kinds.map(([v, t]) => option(v, t, f.kind === v)).join('')}</select></label>
 <label for="who" ${f.kind === 'akar' ? 'hidden' : ''}>Siapa<select id="who" ${f.kind === 'akar' ? '' : 'required'}>${option('', 'Pilih nama', !f.who)}${choices.map((p) => option(p.id, p.name, f.who === p.id)).join('')}</select></label>
 <div id="partner">${partnerField(f)}${marriageField(f)}</div>`}
 ${f.id && marriages(f) ? `<p class="soft" style="margin-top:14px">Perkahwinan: ${marriages(f).replaceAll('<br>', ', ')}. Untuk tukar status bercerai, buka halaman pasangan itu.</p>` : ''}
@@ -510,14 +604,16 @@ ${f.id && marriages(f) ? `<p class="soft" style="margin-top:14px">Perkahwinan: $
     : `<p class="soft" style="margin-top:14px">${esc(summary(f))}</p>`;
   openSheet(`<form id="person-form"><h2 id="sheet-title">${f.id ? 'Maklumat ahli' : 'Tambah ahli'}</h2>
 ${portraitField(f)}
-${f.id && can('add') ? addButtons(f) : ''}
+${f.id && f.canEdit && can('add') ? addButtons(f) : ''}
+${pinField(person(f.id))}
 <label for="name">Nama<input id="name" required maxlength="60" autocomplete="off" autocapitalize="characters" value="${esc(f.name)}"></label>
 ${details}
 <label for="phone">No telefon (tak wajib)<input id="phone" type="tel" maxlength="40" autocomplete="off" value="${esc(f.phone)}"></label>
 <label for="address">Alamat (tak wajib)<textarea id="address" rows="2" maxlength="300" autocomplete="off">${esc(f.address)}</textarea></label>
 <label for="note">Nota (tak wajib)<textarea id="note" rows="3" maxlength="1000">${esc(f.note)}</textarea></label>
 <div class="actions"><button type="button" class="btn light" data-do="close">Batal</button><button class="btn" id="save">Simpan</button></div>
-${f.id ? '<button type="button" class="quiet" data-do="share-person">Hantar link halaman ini</button>' : ''}
+${f.id && f.pin === undefined ? '<button type="button" class="quiet" data-do="share-person">Hantar link halaman ini</button>' : ''}
+${f.pin ? `<button type="button" class="quiet" data-do="replace-pin" data-id="${esc(f.id)}">Tukar PIN</button>` : ''}
 ${f.id && f.canDelete && !linked ? '<button type="button" class="quiet" data-do="delete-person">Buang ahli ini</button>' : ''}</form>`);
 }
 
@@ -622,7 +718,15 @@ async function savePerson() {
   }
 }
 
-function openAdded(p) {
+function openAdded({ id }) {
+  const p = person(id);
+  app.redraw = () => openAdded(p);
+  if (p.pin !== undefined) {
+    openSheet(`<h2 id="sheet-title">${esc(p.name)} ditambah</h2>
+<p class="soft" style="margin-top:8px">Cipta PIN dan hantar kepada orangnya. Dengan PIN itu, dia boleh urus halaman sendiri, pasangan dan keturunannya sahaja.</p>
+${pinField(p)}<div class="actions"><button class="btn light" data-do="close">Siap</button></div>`);
+    return;
+  }
   fetchKey(p.id).catch(() => {});
   openSheet(`<h2 id="sheet-title">${esc(p.name)} ditambah</h2>
 <p class="soft" style="margin-top:8px">Hantar link ini kepada orangnya. Lepas masukkan PIN, dia boleh ubah nama, gambar, no telefon, alamat dan nota di halaman ini sahaja. PIN ahli sudah cukup.</p>
@@ -657,11 +761,12 @@ async function uploadAlbum(files) {
 
 async function pressKey(key) {
   if (app.busy) return;
+  if (key === 'masuk' && app.pin.length < SHARED_PIN) return;
   app.message = '';
-  app.pin = key === 'padam' ? app.pin.slice(0, -1) : (app.pin + key).slice(0, PIN_LENGTH);
+  if (key !== 'masuk') app.pin = key === 'padam' ? app.pin.slice(0, -1) : (app.pin + key).slice(0, PIN_LENGTH);
   render();
   $(`[data-key="${key}"]`)?.focus({ preventScroll: true });
-  if (app.pin.length < PIN_LENGTH) return;
+  if (key !== 'masuk' && app.pin.length < PIN_LENGTH) return;
   app.busy = true;
   try {
     await api('POST', 'login', { pin: app.pin });
@@ -677,13 +782,16 @@ async function pressKey(key) {
 }
 
 /** Tekan sekali lagi untuk sahkan, kerana data yang dibuang tidak boleh dikembalikan. */
+function sure(button, question) {
+  if (button.dataset.sure) return true;
+  button.dataset.sure = '1';
+  button.classList.add('accent');
+  button.textContent = question;
+  return false;
+}
+
 async function confirmDelete(button, path, message) {
-  if (!button.dataset.sure) {
-    button.dataset.sure = '1';
-    button.classList.add('accent');
-    button.textContent = 'Tekan sekali lagi untuk buang terus';
-    return;
-  }
+  if (!sure(button, 'Tekan sekali lagi untuk buang terus')) return;
   button.disabled = true;
   try {
     await api('DELETE', path);
@@ -706,6 +814,11 @@ const actions = {
     $('#search').focus();
   },
   close: closeSheet,
+  'pin-list': openPins,
+  'create-pin': (button) => savePin(button, false),
+  'replace-pin': (button) => sure(button, 'Tekan sekali lagi. PIN lama tak boleh dipakai lagi') && savePin(button, true),
+  'send-pin': sendPin,
+  'toggle-anak': toggleAnak,
   'view-photo': viewPhoto,
   'edit-photo': () => openCrop(app.form.source ?? currentPhoto(app.form), app.form.spot),
   'use-photo': usePhoto,
@@ -863,6 +976,7 @@ document.addEventListener('keydown', (event) => {
   if (app.open || event.ctrlKey || event.metaKey || event.altKey) return;
   if (/^\d$/.test(event.key)) pressKey(event.key);
   else if (event.key === 'Backspace') pressKey('padam');
+  else if (event.key === 'Enter' && !event.target.closest('button')) pressKey('masuk');
 });
 
 document.addEventListener('input', ({ target }) => {
