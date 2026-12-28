@@ -50,6 +50,8 @@ Admin boleh menjadikan mana-mana anak generasi pertama **sub-admin** dari halama
 
 Admin menulis pengumuman di **Utama**. Semua ahli yang ada PIN boleh membacanya. Tetamu masuk tanpa PIN, jadi mereka hanya nampak pengumuman yang admin buka kepada semua.
 
+Pengumuman baru juga dihantar sebagai notifikasi kepada setiap phone yang menekan **Benarkan notifikasi**. Di iPhone, apps mesti dipasang di skrin utama dahulu. Kunci untuk menghantar notifikasi dicipta sendiri oleh Worker dan duduk dalam D1, jadi tiada apa perlu ditetapkan di Cloudflare. Isi notifikasi disulitkan untuk setiap phone (`src/push.js`).
+
 ### Link lama
 
 Dengan `ANAK_PIN`, buka seorang ahli dan tekan **Hantar link halaman ini**. Link ini terpakai sehingga orang itu mendapat PIN peribadi. Penerima masukkan `AHLI_PIN`, kemudian boleh ubah nama, gambar, no telefon, alamat dan nota pada halaman itu sahaja. Link itu ditandatangani oleh server, jadi tidak boleh direka untuk orang lain. Sesiapa yang dapat link itu dan ada PIN boleh mengubah halaman tersebut.

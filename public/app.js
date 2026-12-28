@@ -1,5 +1,6 @@
 import { esc, hero, icon, initials, nextFace, photoUrl } from './art.js';
 import { glaze } from './glass.js';
+import { forget, register, status, turnOff, turnOn } from './notifikasi.js';
 import { APP_LINK, introMessage, pinMessage } from './pesan.js';
 import { cropper, shrink } from './photo.js';
 import { below, CENTRE, family, firstChildren, founders, layout, parentsOf, ROW } from './tree.js';
@@ -8,7 +9,7 @@ import { watchVersion } from './versi.js';
 // PIN kongsi 6 digit, PIN peribadi 8 digit.
 const SHARED_PIN = 6;
 const PIN_LENGTH = 8;
-const EMPTY = { role: null, can: [], me: null, people: [], album: [], notices: [] };
+const EMPTY = { role: null, can: [], me: null, people: [], album: [], notices: [], pushKey: null };
 const LEVELS = { admin: 'Admin', anak: 'Anak-anak', ahli: 'Ahli keluarga (tengok sahaja)', tetamu: 'Tetamu (tengok sahaja)' };
 const $ = (selector) => document.querySelector(selector);
 const view = $('#view');
@@ -34,6 +35,8 @@ const app = {
   installPrompt: null,
   // Tawaran memasang keluar sekali sahaja setiap kali apps dibuka.
   offered: false,
+  // Phone ini didaftarkan untuk notifikasi sekali sahaja bagi setiap sesi.
+  registered: false,
   // Kunci link yang pernah dibuka di phone ini: { idAhli: kunci }.
   keys: loadKeys(),
 };
@@ -102,9 +105,14 @@ async function refresh() {
   }
   render();
   followLink();
+  if (app.open && !app.registered && status() === 'hidup') {
+    app.registered = true;
+    register(api, app.data.pushKey).catch(console.error);
+  }
 }
 
 function lock() {
+  app.registered = false;
   if (app.open) app.message = 'Masukkan PIN semula.';
   app.open = false;
   app.pin = '';
@@ -200,7 +208,7 @@ function installCard() {
   }
   if (onApple()) {
     return `<div class="card"><h3>Letak di skrin phone</h3>
-<p class="soft" style="margin-top:6px">${APPLE_STEPS}</p></div>`;
+<p class="soft" style="margin-top:6px">${APPLE_STEPS} Di iPhone, notifikasi pengumuman hanya ada dalam apps yang sudah dipasang.</p></div>`;
   }
   return '';
 }
@@ -259,10 +267,54 @@ ${can('announce') ? `<button class="btn light" data-do="edit-notice" data-id="${
 function noticeCard() {
   const { notices } = app.data;
   if (!notices.length && !can('announce')) return '';
-  return `<div class="card"><h3>Pengumuman</h3>
+  return `<div class="card" id="pengumuman"><h3>Pengumuman</h3>
 ${notices.slice(0, NOTICES_HOME).map(noticeItem).join('') || '<p class="soft" style="margin-top:6px">Tulis berita keluarga di sini, contohnya kenduri atau raya.</p>'}
 ${notices.length > NOTICES_HOME ? `<button class="btn light wide" data-do="all-notices" style="margin-top:12px">Semua pengumuman (${notices.length})</button>` : ''}
 ${can('announce') ? '<button class="btn wide" data-do="edit-notice" style="margin-top:12px">Tulis pengumuman</button>' : ''}</div>`;
+}
+
+/** Di Utama, butang ini hanya keluar sehingga orang itu menjawab. Selepas itu ia ada di Ahli. */
+const askCard = () =>
+  status() === 'tanya'
+    ? `<div class="card"><h3>Notifikasi pengumuman</h3>
+<p class="soft" style="margin-top:6px">Dapat tahu berita keluarga walaupun apps ditutup.</p>
+<button class="btn wide" data-do="notify-on" style="margin-top:12px">Benarkan notifikasi</button></div>`
+    : '';
+
+function notifyCard() {
+  const now = status();
+  if (now === 'tiada') return '';
+  const text = {
+    tanya: 'Dapat tahu berita keluarga walaupun apps ditutup.',
+    mati: 'Dimatikan di phone ini.',
+    hidup: 'Hidup di phone ini.',
+    disekat:
+      'Disekat di phone ini. Tekan lama ikon apps, pilih Maklumat apps (App info), Notifikasi, kemudian benarkan. Dalam pelayar, tekan ikon di sebelah alamat web, kemudian Kebenaran.',
+  }[now];
+  const button = { tanya: ['on', 'Benarkan notifikasi'], mati: ['on', 'Hidupkan notifikasi'], hidup: ['off', 'Matikan notifikasi'] }[now];
+  return `<div class="card"><h3>Notifikasi pengumuman</h3><p class="soft" style="margin-top:6px">${text}</p>
+${button ? `<button class="btn ${button[0] === 'on' ? '' : 'light'} wide" data-do="notify-${button[0]}" style="margin-top:12px">${button[1]}</button>` : ''}</div>`;
+}
+
+async function notify(button, on) {
+  button.disabled = true;
+  try {
+    if (!on) await turnOff(api);
+    else if (!(await turnOn(api, app.data.pushKey))) {
+      toast(status() === 'disekat' ? 'Notifikasi disekat. Cara membukanya ada di halaman Ahli.' : 'Notifikasi belum dibenarkan.');
+      return render();
+    }
+    app.registered = on;
+    render();
+    toast(on ? 'Notifikasi sudah hidup' : 'Notifikasi dimatikan');
+  } catch (error) {
+    render();
+    if (error instanceof ApiError) report(error);
+    else {
+      console.error(error);
+      toast('Notifikasi tak dapat dihidupkan di phone ini. Cuba lagi nanti.');
+    }
+  }
 }
 
 function openNotices() {
@@ -286,14 +338,20 @@ async function saveNotice(form) {
   const save = form.querySelector('.actions .btn:last-child');
   save.disabled = true;
   try {
-    await api(id ? 'PUT' : 'POST', id ? `notices/${id}` : 'notices', {
+    const result = await api(id ? 'PUT' : 'POST', id ? `notices/${id}` : 'notices', {
       title: $('#notice-title').value,
       text: $('#notice-text').value,
       guests: Boolean($('#notice-guests').value),
     });
+    let { sent = 0, more } = result;
+    while (more) {
+      const next = await api('POST', `notices/${result.id}/send`);
+      sent += next.sent;
+      more = next.more;
+    }
     closeSheet();
     await refresh();
-    toast(id ? 'Pengumuman disimpan' : 'Pengumuman sudah keluar di Utama');
+    toast(id ? 'Pengumuman disimpan' : `Pengumuman sudah keluar di Utama${sent ? `, dan notifikasi dihantar ke ${sent} phone` : ''}`);
   } catch (error) {
     save.disabled = false;
     report(error);
@@ -340,7 +398,7 @@ const screens = {
 <button class="btn wide" data-do="add">Tambah ahli pertama</button></div>${share}${installCard()}`;
     }
     return `${hero(people)}
-${notices.length ? noticeCard() : ''}${treeCard()}${myCard()}${notices.length ? '' : noticeCard()}
+${notices.length ? noticeCard() : ''}${treeCard()}${myCard()}${notices.length ? '' : noticeCard()}${askCard()}
 <div class="card"><div class="row" style="justify-content:space-between"><b class="accent">Gambar ahli</b>
 <span class="soft">${withPhoto} daripada ${people.length} ada gambar</span></div>
 <div class="segments" aria-hidden="true">${Array.from({ length: 10 }, (_, i) => `<i class="${i < Math.floor((withPhoto / people.length) * 10) ? 'on' : ''}"></i>`).join('')}</div></div>${share}${installCard()}
@@ -378,7 +436,7 @@ ${can('album') ? '<p class="soft" style="margin-top:6px">Tambah gambar ramai-ram
     return `<h2>Ahli keluarga</h2>
 <label for="search" style="margin-bottom:14px">Cari nama<input id="search" type="search" value="${esc(app.query)}"></label>
 <div class="card list" id="results">${matches()}</div>
-${pinCard()}<div class="card"><p style="text-align:center">Masuk sebagai <b>${esc(person(app.data.me)?.name ?? LEVELS[app.data.role] ?? '')}</b></p>
+${pinCard()}${notifyCard()}<div class="card"><p style="text-align:center">Masuk sebagai <b>${esc(person(app.data.me)?.name ?? LEVELS[app.data.role] ?? '')}</b></p>
 ${app.data.me ? '<p class="soft" style="text-align:center;margin-top:4px">Anda boleh ubah halaman sendiri, pasangan dan keturunan anda. Halaman lain untuk tengok sahaja.</p>' : ''}
 <button class="btn light wide" data-do="logout" style="margin-top:12px">${isGuest() ? 'Masuk dengan PIN' : 'Log keluar'}</button></div>`;
   },
@@ -1056,6 +1114,8 @@ const actions = {
   'edit-notice': openNoticeForm,
   'all-notices': openNotices,
   update: updateApp,
+  'notify-on': (button) => notify(button, true),
+  'notify-off': (button) => notify(button, false),
   share: () => shareLink('Keluarga Masbah', introMessage, undefined, 'Mesej dan link disalin'),
   'share-person': (button) => sharePerson(button.dataset.id ?? app.form.id),
   async install() {
@@ -1083,6 +1143,7 @@ const actions = {
   },
   async logout() {
     try {
+      await forget(api).catch(console.error);
       await api('POST', 'logout');
       if (!isGuest()) saveKeys({});
       lock();
@@ -1368,6 +1429,13 @@ addEventListener('hashchange', () => (app.open ? refresh() : render()));
 
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && app.open && !sheet.open && !app.busy && app.tab !== 'ahli') refresh();
+});
+
+navigator.serviceWorker?.addEventListener('message', async ({ data }) => {
+  if (data?.open !== 'pengumuman' || !app.open || app.busy || sheet.open || photoBox.open) return;
+  app.tab = 'utama';
+  await refresh();
+  $('#pengumuman')?.scrollIntoView({ block: 'center' });
 });
 
 resume();
