@@ -3,6 +3,7 @@ import { glaze } from './glass.js';
 import { forget, register, status, turnOff, turnOn } from './notifikasi.js';
 import { APP_LINK, introMessage, pinMessage } from './pesan.js';
 import { cropper, shrink } from './photo.js';
+import { hasFamily, pathTo, topOfTree, unions } from './keluarga.js';
 import { below, CENTRE, family, firstChildren, founders, layout, parentsOf, ROW } from './tree.js';
 import { watchVersion } from './versi.js';
 
@@ -33,6 +34,10 @@ const app = {
   // Lukis semula helaian yang menunjukkan PIN selepas PIN dicipta atau ditukar.
   redraw: null,
   installPrompt: null,
+  // Keluarga yang sedang dibuka, dari tahap paling atas. Kosong bermaksud keluarga generasi pertama.
+  path: [],
+  // Seluruh pokok dipaparkan, bukan satu keluarga.
+  whole: false,
   // Pokok sedang memenuhi skrin.
   full: false,
   // Tawaran memasang keluar sekali sahaja setiap kali apps dibuka.
@@ -115,6 +120,7 @@ async function refresh() {
 
 function lock() {
   leaveFull();
+  leaveTree();
   app.registered = false;
   if (app.open) app.message = 'Masukkan PIN semula.';
   app.open = false;
@@ -145,7 +151,7 @@ const avatar = (src, name) =>
   src
     ? `<img class="avatar" src="${esc(src)}" alt="">`
     : `<span class="avatar" aria-hidden="true">${esc(initials(name) || '?')}</span>`;
-const face = (p) => `<span class="face${p.dead ? ' late' : ''}">${avatar(p.photo && photoUrl(p.photo), p.name)}</span>`;
+const face = (p) => `<span class="face${p.dead ? ' late' : ''}${p.developer ? ' dev' : ''}">${avatar(p.photo && photoUrl(p.photo), p.name)}</span>`;
 
 /** Contoh: "1930 hingga 2010", "Lahir 1960", "Meninggal 2010". */
 function years(p) {
@@ -154,9 +160,11 @@ function years(p) {
 }
 const summary = (p) => [relation(p), years(p)].filter(Boolean).join('. ');
 
+const devMark = (p) => (p?.developer ? '<i class="dev-tanda">Developer</i>' : '');
+
 /** Lencana kecil bawah gambar dalam pokok. */
 const badges = (p) =>
-  [p.dead && 'Arwah', p.spouse && p.divorced && 'Bercerai'].filter(Boolean).map((text) => `<i>${text}</i>`).join('');
+  [p.dead && 'Arwah', p.spouse && p.divorced && 'Bercerai'].filter(Boolean).map((text) => `<i>${text}</i>`).join('') + devMark(p);
 
 const isFounder = (p) => founders(app.data.people).some((q) => q.id === p.id);
 
@@ -168,7 +176,7 @@ function relation(p) {
   return isFounder(p) ? 'Generasi pertama' : 'Belum disambung dalam pokok';
 }
 
-const row = (p) => `<button class="row" data-person="${esc(p.id)}">${face(p)}<span><b>${esc(p.name)}</b><br>
+const row = (p) => `<button class="row" data-person="${esc(p.id)}">${face(p)}<span><b>${esc(p.name)}</b> ${devMark(p)}<br>
 <span class="soft">${esc(summary(p))}</span></span></button>`;
 
 const matches = () => {
@@ -192,9 +200,9 @@ function drawLines(lines) {
 }
 
 /** Kecilkan huruf jika satu perkataan terlalu panjang untuk sebaris. */
-function labelSize(name) {
+function labelSize(name, size = 13) {
   const longest = Math.max(...name.split(' ').map((word) => word.length));
-  return longest > 10 ? ` style="font-size:${Math.max(8, 130 / longest).toFixed(1)}px"` : '';
+  return longest > 10 ? ` style="font-size:${Math.max(8, (size * 10) / longest).toFixed(1)}px"` : '';
 }
 
 const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
@@ -384,6 +392,70 @@ function myCard() {
     : '';
 }
 
+/* ---------- Pokok ikut keluarga ---------- */
+
+// Tiga sebaris supaya gambar dan nama kekal besar walaupun adik-beradik ramai.
+const PER_ROW = 3;
+
+/** Seorang dalam paparan keluarga. Menekan anak yang berkeluarga membuka keluarganya. */
+function someone(p, level, opens) {
+  const size = opens && hasFamily(app.data.people, p.id) && below(app.data.people, p.id).size;
+  return `<button class="orang" data-${size ? 'family' : 'person'}="${esc(p.id)}" style="--tahap:${level}">${face(p)}<span class="badges">${badges(p)}</span>
+<b${labelSize(p.name, 14)}>${esc(p.name)}</b>${size ? `<span class="ramai">${size} orang</span>` : ''}</button>`;
+}
+
+/** Satu perkahwinan: ibu bapa di atas, dan anak-anak di bawah satu garisan yang sama. */
+function unionCard({ parents, children, tone, ended, outside }) {
+  const rows = [];
+  for (let i = 0; i < children.length; i += PER_ROW) rows.push(children.slice(i, i + PER_ROW));
+  const title = outside
+    ? `Perkahwinan lama ${parents[0].name}`
+    : parents.length === 1 && tone > 0 ? 'Ibu atau bapa belum pasti' : '';
+  return `<section class="card keluarga tone-${tone % 5}${outside ? ' lama' : ''}${ended ? ' ended' : ''}">
+${title ? `<p class="soft">${esc(title)}</p>` : ''}<div class="ibubapa">${parents.map((p) => someone(p, 0, false)).join('<i class="ikat"></i>')}</div>
+${rows.length ? `<div class="anak${rows.length > 1 ? ' banyak' : ''}">${rows.map((row, i) => `<div class="baris">${row.map((p) => someone(p, 1 + i * 0.4, true)).join('')}</div>`).join('')}</div>` : ''}</section>`;
+}
+
+/** Orang yang keluarganya sedang dibuka, atau ketua pokok pada paparan pertama. */
+const openedHub = () => person(app.path.at(-1)) ?? topOfTree(app.data.people);
+
+function familyView() {
+  const { people, me } = app.data;
+  const hub = openedHub();
+  const top = topOfTree(people);
+  const atTop = hub === top;
+  const list = unions(people, hub);
+  if (!list.length) list.push({ parents: [hub], children: [], tone: 0 });
+  if (atTop) list[0].parents.sort((a, b) => founders(people).indexOf(a) - founders(people).indexOf(b));
+  const loose = atTop ? people.filter((p) => p !== hub && !person(p.parent) && !person(p.spouse)) : [];
+  const count = atTop ? people.length : below(people, hub.id).size;
+  return `<div class="kepala"><h2>${atTop ? 'Pokok keluarga' : `Keluarga ${esc(hub.name)}`}</h2></div>
+<p class="soft">${count} orang. Tekan gambar untuk buka keluarga atau maklumat.</p>
+<div class="zoom">${atTop ? '' : '<button class="btn" data-do="back"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Kembali</button>'}
+${me ? '<button class="btn light" data-do="find-me">Cari saya</button>' : ''}
+<button class="btn light" data-do="whole">Pokok penuh</button></div>
+<div id="keluarga">${list.map(unionCard).join('')}
+${loose.length ? `<section class="card keluarga"><p class="soft">Belum disambung dalam pokok</p><div class="lepas">${loose.map((p) => someone(p, 1, true)).join('')}</div></section>` : ''}</div>`;
+}
+
+/** Seluruh pokok dalam satu gambar, dengan zum dan skrin penuh. */
+function wholeTree() {
+  const { people } = app.data;
+  const { width, height, nodes, lines } = layout(people);
+  return `<div class="kepala"><h2>Pokok keluarga</h2><button class="btn light" data-do="full"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>Skrin penuh</button></div><p class="soft">Cubit untuk zum, leret untuk bergerak. Tekan gambar untuk tengok${can('rename') ? ' atau ubah' : ' maklumat'}.</p>
+<div id="pentas"><div class="zoom"><button class="btn light" data-do="back">Ikut keluarga</button>
+<button class="btn light" data-zoom="0.8" aria-label="Kecilkan">−</button>
+<button class="btn light" data-zoom="1.25" aria-label="Besarkan">+</button>
+<button class="btn light" data-zoom="fit">Muat skrin</button>
+${app.data.me ? '<button class="btn light" data-do="find-me">Cari saya</button>' : ''}
+<button class="btn" data-do="leave-full">Keluar</button></div>
+<div class="card tree" id="tree" data-width="${width}" data-height="${height}"><div>
+<div class="canvas" style="width:${width}px;height:${height}px">
+<svg width="${width}" height="${height}" aria-hidden="true">${drawLines(lines)}</svg>
+${nodes.map((n) => `<button class="node" data-person="${esc(n.person.id)}" style="left:${n.x}px;top:${n.y}px;--tahap:${Math.floor(n.y / ROW)}">${face(n.person)}<span class="badges">${badges(n.person)}</span><span class="label"${labelSize(n.person.name)}>${esc(n.person.name)}</span></button>`).join('')}
+</div></div></div></div>`;
+}
+
 const screens = {
   utama() {
     const { people, notices } = app.data;
@@ -410,20 +482,8 @@ ${notices.length ? noticeCard() : ''}${treeCard()}${myCard()}${notices.length ? 
   },
 
   pokok() {
-    const { people } = app.data;
-    if (!people.length) return screens.utama();
-    const { width, height, nodes, lines } = layout(people);
-    return `<div class="kepala"><h2>Pokok keluarga</h2><button class="btn light" data-do="full"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>Skrin penuh</button></div><p class="soft">Cubit untuk zum, leret untuk bergerak. Tekan gambar untuk tengok${can('rename') ? ' atau ubah' : ' maklumat'}.</p>
-<div id="pentas"><div class="zoom"><button class="btn light" data-zoom="0.8" aria-label="Kecilkan">−</button>
-<button class="btn light" data-zoom="1.25" aria-label="Besarkan">+</button>
-<button class="btn light" data-zoom="fit">Muat skrin</button>
-${app.data.me ? '<button class="btn light" data-do="find-me">Cari saya</button>' : ''}
-<button class="btn" data-do="leave-full">Keluar</button></div>
-<div class="card tree" id="tree" data-width="${width}" data-height="${height}"><div>
-<div class="canvas" style="width:${width}px;height:${height}px">
-<svg width="${width}" height="${height}" aria-hidden="true">${drawLines(lines)}</svg>
-${nodes.map((n) => `<button class="node" data-person="${esc(n.person.id)}" style="left:${n.x}px;top:${n.y}px;--tahap:${Math.floor(n.y / ROW)}">${face(n.person)}<span class="badges">${badges(n.person)}</span><span class="label"${labelSize(n.person.name)}>${esc(n.person.name)}</span></button>`).join('')}
-</div></div></div></div>`;
+    if (!app.data.people.length) return screens.utama();
+    return app.whole ? wholeTree() : familyView();
   },
 
   album() {
@@ -650,6 +710,28 @@ function subAdminField(p) {
 <p class="soft" style="margin-top:6px">Sub-admin boleh hantar PIN kepada adik-beradiknya, tapi tak boleh ubah halaman mereka.</p>`;
 }
 
+/** Suis tanda Developer, untuk admin sahaja. */
+function developerField(p) {
+  if (app.data.role !== 'admin' || !p) return '';
+  return `<div class="pin-row"><span>Tanda Developer: <b>${p.developer ? 'Ya' : 'Tidak'}</b></span>
+<button type="button" class="btn light" data-do="toggle-developer" data-id="${esc(p.id)}">${p.developer ? 'Buang' : 'Letak'}</button></div>`;
+}
+
+async function toggleDeveloper(button) {
+  const p = person(button.dataset.id);
+  button.disabled = true;
+  try {
+    await api('PUT', `people/${p.id}/developer`, { on: !p.developer });
+    p.developer = p.developer ? 0 : 1;
+    app.redraw?.();
+    render();
+    toast(p.developer ? `${p.name} ada tanda Developer` : `Tanda Developer ${p.name} dibuang`);
+  } catch (error) {
+    button.disabled = false;
+    report(error);
+  }
+}
+
 async function toggleSubadmin(button) {
   const p = person(button.dataset.id);
   button.disabled = true;
@@ -756,10 +838,10 @@ function openCard(p) {
     ['Alamat', esc(p.address)],
     ['Nota', esc(p.note)],
   ].filter(([, value]) => value);
-  openSheet(`<div class="portrait">${bigFace(p.photo && photoUrl(p.photo), p.name)}<div><h2 id="sheet-title">${esc(p.name)}</h2>
-<p class="soft" style="margin-top:4px">${esc(relation(p))}</p></div></div>
+  openSheet(`<div class="portrait">${ring(bigFace(p.photo && photoUrl(p.photo), p.name), p)}<div><h2 id="sheet-title">${esc(p.name)}</h2>
+<p class="soft" style="margin-top:4px">${esc(relation(p))}</p>${devMark(p)}</div></div>
 ${facts.length ? `<dl>${facts.map(([label, value]) => `<dt>${label}</dt><dd>${value}</dd>`).join('')}</dl>` : ''}
-${pinField(p)}<div class="actions"><button class="btn" data-do="close">Tutup</button></div>`);
+${pinField(p)}<div class="actions"><button class="btn light" data-do="show-in-tree" data-id="${esc(p.id)}">Lihat dalam pokok</button><button class="btn" data-do="close">Tutup</button></div>`);
 }
 
 function openForm(p, relation = {}) {
@@ -824,14 +906,17 @@ const currentPhoto = (f) => f.preview ?? (f.photo && photoUrl(f.photo));
 const bigFace = (src, name) =>
   src ? `<button type="button" class="look" data-do="view-photo" aria-label="Tengok gambar besar">${avatar(src, name)}</button>` : avatar(src, name);
 
+/** Gambar besar dengan gelang Developer jika orang itu ada tandanya. */
+const ring = (html, p) => `<span class="face${person(p.id)?.developer ? ' dev' : ''}">${html}</span>`;
+
 function portraitField(f) {
   const src = currentPhoto(f);
   if (!src) {
-    return `<label class="portrait">${avatar(null, f.name)}
+    return `<label class="portrait">${ring(avatar(null, f.name), f)}
 <span>Pilih gambar<br><span class="soft">Dari galeri atau kamera phone</span></span>
 <input id="portrait-file" type="file" accept="image/*"></label>`;
   }
-  return `<div class="portrait">${bigFace(src, f.name)}
+  return `<div class="portrait">${ring(bigFace(src, f.name), f)}
 <div><button type="button" class="btn light" data-do="edit-photo">Edit gambar</button>
 <p class="soft" style="margin-top:6px">Tekan gambar untuk tengok</p></div></div>`;
 }
@@ -878,12 +963,14 @@ ${portraitField(f)}
 ${f.id && f.canEdit && can('add') ? addButtons(f) : ''}
 ${pinField(person(f.id))}
 ${subAdminField(person(f.id))}
+${developerField(person(f.id))}
 <label for="name">Nama<input id="name" required maxlength="60" autocomplete="off" autocapitalize="characters" value="${esc(f.name)}"></label>
 ${details}
 <label for="phone">No telefon (tak wajib)<input id="phone" type="tel" maxlength="40" autocomplete="off" value="${esc(f.phone)}"></label>
 <label for="address">Alamat (tak wajib)<textarea id="address" rows="2" maxlength="300" autocomplete="off">${esc(f.address)}</textarea></label>
 <label for="note">Nota (tak wajib)<textarea id="note" rows="3" maxlength="1000">${esc(f.note)}</textarea></label>
 <div class="actions"><button type="button" class="btn light" data-do="close">Batal</button><button class="btn" id="save">Simpan</button></div>
+${f.id ? `<button type="button" class="quiet" data-do="show-in-tree" data-id="${esc(f.id)}">Lihat dalam pokok</button>` : ''}
 ${canSendLink(person(f.id)) ? '<button type="button" class="quiet" data-do="share-person">Hantar link halaman ini</button>' : ''}
 ${f.pin && f.canEdit ? `<button type="button" class="quiet" data-do="replace-pin" data-id="${esc(f.id)}">Tukar PIN</button>` : ''}
 ${f.id && f.canDelete && !linked ? '<button type="button" class="quiet" data-do="delete-person">Buang ahli ini</button>' : ''}</form>`);
@@ -981,9 +1068,8 @@ async function savePerson() {
       }
     }
     closeSheet();
-    if (!f.id) app.tab = 'pokok';
     await refresh();
-    if (!f.id) $(`#tree [data-person="${id}"]`)?.scrollIntoView({ block: 'center', inline: 'center' });
+    if (!f.id && person(id)) await showInTree(id);
     toast(message);
     if (!f.id && person(id) && !f.dead) openAdded(person(id));
   } catch (error) {
@@ -1113,6 +1199,7 @@ const actions = {
   add: () => openForm(null),
   'add-relative': addRelative,
   find() {
+    leaveTree();
     app.tab = 'ahli';
     render();
     scrollTo(0, 0);
@@ -1120,7 +1207,10 @@ const actions = {
   },
   full: goFull,
   'leave-full': leaveFull,
-  'find-me': () => zoomTo(app.data.me),
+  'find-me': () => (app.whole ? zoomTo(app.data.me) : showInTree(app.data.me)),
+  'show-in-tree': (button) => showInTree(button.dataset.id),
+  whole: openWhole,
+  back: () => history.back(),
   close: closeSheet,
   'pin-list': openPins,
   'create-pin': (button) => savePin(button, false),
@@ -1128,6 +1218,7 @@ const actions = {
   'send-pin': sendPin,
   'toggle-anak': toggleAnak,
   'toggle-subadmin': toggleSubadmin,
+  'toggle-developer': toggleDeveloper,
   'view-photo': viewPhoto,
   'edit-photo': () => openCrop(app.form.source ?? currentPhoto(app.form), app.form.spot),
   'use-photo': usePhoto,
@@ -1186,6 +1277,103 @@ function openPhoto(id) {
   openSheet(`<h2 id="sheet-title">Gambar keluarga</h2><img class="full" src="${esc(photoUrl(id))}" alt="Gambar keluarga">
 <div class="actions"><button class="btn light" data-do="close">Tutup</button></div>
 ${item.canDelete ? `<button class="quiet" data-do="delete-photo" data-id="${esc(id)}">Buang gambar ini</button>` : ''}`);
+}
+
+/* ---------- Bergerak antara keluarga ---------- */
+
+/*
+ * Setiap tahap yang dibuka mendapat satu rekod sejarah, supaya butang back pada phone naik
+ * satu tahap. `depth` ialah bilangan rekod itu di atas halaman asal apps.
+ */
+function stepInto(path, whole = false) {
+  app.path = path;
+  app.whole = whole;
+  history.pushState({ path, whole, depth: (history.state?.depth ?? 0) + 1 }, '');
+}
+
+let unwound = null;
+
+/** Buang rekod sejarah pokok, supaya butang back di skrin lain tidak tersangkut pada pokok. */
+function leaveTree() {
+  app.path = [];
+  app.whole = false;
+  const depth = history.state?.depth;
+  if (!depth) return Promise.resolve();
+  return new Promise((done) => {
+    unwound = done;
+    history.go(-depth);
+  });
+}
+
+const FLY_MS = 480;
+// Pada zum ini gambar dalam pokok penuh hanya kira-kira 6 piksel.
+const TINY = 0.1;
+
+/** Lukis semula, dan gerakkan gambar `id` dari tempat lamanya ke tempat barunya. */
+function redrawFamily(id) {
+  const avatarOf = () => $('#keluarga')?.querySelector(`[data-person="${CSS.escape(id)}"] .avatar, [data-family="${CSS.escape(id)}"] .avatar`);
+  const from = avatarOf()?.getBoundingClientRect();
+  view.classList.remove('tumbuh');
+  render();
+  scrollTo(0, 0);
+  const avatar = avatarOf();
+  if (!avatar) return;
+  if (avatar.getBoundingClientRect().bottom > nav.offsetTop) avatar.scrollIntoView({ block: 'center' });
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  $('#keluarga').classList.add('mekar');
+  if (!from) return;
+  const to = avatar.getBoundingClientRect();
+  const move = `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width})`;
+  avatar.closest('.orang').classList.add('terbang');
+  avatar.animate([{ transform: move, transformOrigin: '0 0' }, { transform: 'none', transformOrigin: '0 0' }], {
+    duration: FLY_MS,
+    easing: 'cubic-bezier(0.3, 0.9, 0.3, 1)',
+  });
+}
+
+function openFamily(id) {
+  stepInto(pathTo(app.data.people, person(id)));
+  redrawFamily(id);
+}
+
+/** Buka keluarga seseorang dalam pokok, dan tunjukkan gambarnya. */
+async function showInTree(id) {
+  closeSheet();
+  await leaveTree();
+  app.tab = 'pokok';
+  const path = pathTo(app.data.people, person(id));
+  path.forEach((_, i) => stepInto(path.slice(0, i + 1)));
+  redrawFamily(id);
+  const node = $('#keluarga').querySelector(`[data-person="${CSS.escape(id)}"], [data-family="${CSS.escape(id)}"]`);
+  node?.classList.add('saya');
+  setTimeout(() => node?.classList.remove('saya'), 2600);
+}
+
+function openWhole() {
+  stepInto(app.path, true);
+  app.zoom = null;
+  render();
+  scrollTo(0, 0);
+  growTree();
+  // Pokok yang terlalu lebar hanya nampak seperti garisan, jadi mula dekat dengan generasi pertama.
+  const top = topOfTree(app.data.people);
+  if (app.fit < TINY) zoomTo(top.id, 0.4);
+}
+
+/** Butang back pada phone, atau Kembali dalam apps. */
+function goBack({ state }) {
+  if (unwound) {
+    unwound();
+    unwound = null;
+    return;
+  }
+  if (app.full) return leaveFull();
+  const { path = [], whole = false } = state ?? {};
+  if (!app.open || app.tab !== 'pokok' || (whole === app.whole && path.join() === app.path.join())) return;
+  const left = app.whole ? null : app.path.at(-1);
+  app.path = path;
+  app.whole = whole;
+  redrawFamily(left ?? openedHub()?.id ?? '');
 }
 
 /* ---------- Zum pokok ---------- */
@@ -1294,12 +1482,12 @@ function glideTo(to, point, time, done) {
 }
 
 /** Zum kepada seseorang, kemudian gambarnya berdenyut. */
-function zoomTo(id) {
+function zoomTo(id, zoom = 1) {
   const node = $('#tree')?.querySelector(`[data-person="${CSS.escape(id)}"]`);
   if (!node) return;
   scrollTo(0, 0);
   const point = { x: node.offsetLeft + node.offsetWidth / 2, y: node.offsetTop + node.offsetHeight / 2 };
-  glideTo(Math.max(1, app.fit), point, GLIDE_MS, () => {
+  glideTo(Math.max(zoom, app.fit), point, GLIDE_MS, () => {
     node.classList.add('saya');
     setTimeout(() => node.classList.remove('saya'), 2600);
   });
@@ -1326,7 +1514,8 @@ async function goFull() {
   glide += 1;
   root.classList.add('penuh');
   // Butang back pada phone keluar dari skrin penuh, bukan dari apps.
-  history.pushState({ full: true }, '');
+  const { path, whole } = app;
+  history.pushState({ path, whole, full: true, depth: (history.state?.depth ?? 0) + 1 }, '');
   sizeTree();
   try {
     await root.requestFullscreen({ navigationUI: 'hide' });
@@ -1350,7 +1539,7 @@ function leaveFull() {
   glaze();
 }
 
-addEventListener('popstate', leaveFull);
+addEventListener('popstate', goBack);
 document.addEventListener('fullscreenchange', () => {
   if (!document.fullscreenElement) leaveFull();
 });
@@ -1410,9 +1599,10 @@ document.addEventListener('gesturestart', (event) => event.preventDefault());
 document.addEventListener('click', (event) => {
   const button = event.target.closest('button');
   if (!button) return;
-  const { key, tab, zoom, person: personId, photo: photoId } = button.dataset;
+  const { key, tab, zoom, family: familyId, person: personId, photo: photoId } = button.dataset;
   if (key) pressKey(key);
   else if (tab) {
+    leaveTree();
     if (tab === 'pokok') {
       app.zoom = null;
       growTree();
@@ -1421,7 +1611,7 @@ document.addEventListener('click', (event) => {
     render();
     scrollTo(0, 0);
   } else if (zoom) setZoom(zoom);
-
+  else if (familyId) openFamily(familyId);
   else if (personId) openPerson(person(personId));
   else if (photoId) openPhoto(photoId);
   else actions[button.dataset.do]?.(button);
@@ -1515,6 +1705,8 @@ navigator.serviceWorker?.addEventListener('message', async ({ data }) => {
   $('#pengumuman')?.scrollIntoView({ block: 'center' });
 });
 
+// Rekod sejarah kekal selepas apps dimuat semula, tetapi apps sentiasa mula di Utama.
+leaveTree();
 resume();
 watchVersion(() => ($('#baru').hidden = false)).catch(console.error);
 refresh();

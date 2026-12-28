@@ -46,6 +46,12 @@ Admin boleh menjadikan mana-mana anak generasi pertama **sub-admin** dari halama
 - Menukar PIN menamatkan sesi lama. PIN disimpan dalam D1 supaya boleh ditunjukkan semula.
 - Selepas semua anak ada PIN sendiri, admin boleh tekan **Tutup PIN kongsi** untuk mematikan `ANAK_PIN`. Ia boleh dibuka semula.
 
+### Pokok ikut keluarga
+
+**Pokok** bermula dengan generasi pertama dan anak-anak mereka sahaja, tiga sebaris, supaya gambar dan nama kekal besar. Tekan seorang yang ada tanda bilangan orang untuk membuka keluarganya, dan butang back untuk naik satu tahap. Setiap perkahwinan mendapat kotak sendiri (`unions` dalam `public/keluarga.js`). **Pokok penuh** menunjukkan semua orang dalam satu gambar, dengan zum dan skrin penuh.
+
+Admin boleh meletakkan tanda **Developer** pada seseorang dari halamannya. Tanda itu tidak memberi apa-apa kebenaran.
+
 ### Anak perkahwinan lama
 
 Jika seorang menantu sudah ada anak dengan bekas pasangannya, buka halaman menantu itu, tekan **+ Anak**, dan pilih **Perkahwinan lama**. Anak itu disambung kepada menantu seorang dengan garisan bertitik, dan nama bekas pasangan hanya ditulis pada halaman anak itu. Ahli keluarga yang dikahwininya boleh menguruskan anak itu selagi mereka tidak bercerai.

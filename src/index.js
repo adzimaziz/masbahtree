@@ -20,6 +20,7 @@ const NEEDS = {
   'GET people/:id/link': 'rename',
   'POST people/:id/pin': 'rename',
   'PUT people/:id/subadmin': 'deleteAny',
+  'PUT people/:id/developer': 'deleteAny',
   'PUT settings/:id': 'deleteAny',
   'POST notices': 'announce',
   'PUT notices/:id': 'announce',
@@ -98,6 +99,8 @@ async function api(request, env, url) {
       return givePin(request, env, me, secret, id);
     case 'PUT people/:id/subadmin':
       return setSubadmin(request, env, id);
+    case 'PUT people/:id/developer':
+      return setDeveloper(request, env, id);
     case 'PUT settings/:id':
       return saveSetting(request, env, id);
     case 'POST notices':
@@ -190,6 +193,13 @@ async function setSubadmin(request, env, id) {
   return meta.changes ? json({ ok: true }) : fail('Ahli ini sudah dibuang.', 404);
 }
 
+async function setDeveloper(request, env, id) {
+  const { on } = (await body(request)) ?? {};
+  if (typeof on !== 'boolean') return fail('Tetapan tidak sah.', 400);
+  const { meta } = await env.DB.prepare('UPDATE people SET developer = ? WHERE id = ?').bind(on ? 1 : 0, id).run();
+  return meta.changes ? json({ ok: true }) : fail('Ahli ini sudah dibuang.', 404);
+}
+
 async function saveSetting(request, env, name) {
   if (name !== 'anak') return fail('Tidak dijumpai.', 404);
   const { closed } = (await body(request)) ?? {};
@@ -217,8 +227,8 @@ const view = ({ owner, ...item }, me, needed) => ({
 });
 
 /** Medan yang dihantar kepada tetamu. No telefon, alamat dan nota tidak pernah meninggalkan server. */
-const guestView = ({ id, name, born, dead, died, parent, spouse, divorced, outside, photo, created }) => ({
-  ...{ id, name: upperName(name), born, dead, died, parent, spouse, divorced, outside, photo, created },
+const guestView = ({ id, name, born, dead, died, parent, spouse, divorced, outside, developer, photo, created }) => ({
+  ...{ id, name: upperName(name), born, dead, died, parent, spouse, divorced, outside, developer, photo, created },
   canEdit: false,
   canDelete: false,
 });

@@ -96,6 +96,20 @@ test('each PIN reaches the person, their spouse and their descendants only', asy
   }
 });
 
+test('only the admin gives the developer mark, and it gives no rights', async () => {
+  const mark = async (by, on) => (await by('PUT', `people/${id.CUCU}/developer`, { on })).status;
+  const cucu = await enter('CUCU');
+  const before = names((await state(cucu)).people, (p) => p.canEdit);
+  for (const by of [cucu, await login(secrets.ANAK_PIN), await login(secrets.AHLI_PIN)]) assert.equal(await mark(by, true), 403);
+  assert.equal(await mark(admin, 'ya'), 400);
+  assert.equal(await mark(admin, true), 200);
+  assert.equal(await edit(admin, 'CUCU', { note: 'x' }), 200, 'saving the page keeps the mark');
+  const { people } = await state(cucu);
+  assert.deepEqual(names(people, (p) => p.developer), ['CUCU']);
+  assert.deepEqual(names(people, (p) => p.canEdit), before);
+  assert.equal(await mark(admin, false), 200);
+});
+
 test('a sub-admin can send PINs to their siblings, and only that', async () => {
   const appoint = async (by, name, on) => (await by('PUT', `people/${id[name]}/subadmin`, { on })).status;
   const seenBy = async (name) => names((await state(await enter(name))).people, (p) => 'pin' in p && !p.canEdit);
@@ -312,7 +326,7 @@ test('a guest sees the tree without contact details, and can change nothing', as
   assert.equal((await guest('POST', 'login', { guest: true })).status, 200);
   const seen = await state(guest);
   assert.deepEqual([seen.role, seen.can, seen.me, seen.people.length], ['tetamu', [], null, 12]);
-  const fields = ['born', 'canDelete', 'canEdit', 'created', 'dead', 'died', 'divorced', 'id', 'name', 'outside', 'parent', 'photo', 'spouse'];
+  const fields = ['born', 'canDelete', 'canEdit', 'created', 'dead', 'developer', 'died', 'divorced', 'id', 'name', 'outside', 'parent', 'photo', 'spouse'];
   for (const p of seen.people) assert.deepEqual(Object.keys(p).sort(), fields);
   assert.doesNotMatch(JSON.stringify(seen), /012 345|Rumah|Rahsia/);
 
@@ -326,6 +340,7 @@ test('a guest sees the tree without contact details, and can change nothing', as
     ['GET', `${page}/link`],
     ['POST', `${page}/pin`, {}],
     ['PUT', `${page}/subadmin`, { on: true }],
+    ['PUT', `${page}/developer`, { on: true }],
     ['PUT', 'settings/anak', { closed: true }],
     ['POST', 'album', JPEG],
     ['DELETE', 'album/x'],
