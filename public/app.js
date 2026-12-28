@@ -226,7 +226,8 @@ const screens = {
     return `<h2>Pokok keluarga</h2><p class="soft">Cubit untuk zum, leret untuk bergerak. Tekan gambar untuk tengok${can('rename') ? ' atau ubah' : ' maklumat'}.</p>
 <div class="zoom"><button class="btn light" data-zoom="0.8" aria-label="Kecilkan">−</button>
 <button class="btn light" data-zoom="1.25" aria-label="Besarkan">+</button>
-<button class="btn light" data-zoom="fit">Muat skrin</button></div>
+<button class="btn light" data-zoom="fit">Muat skrin</button>
+${app.data.me ? '<button class="btn light" data-do="find-me">Cari saya</button>' : ''}</div>
 <div class="card tree" id="tree" data-width="${width}" data-height="${height}"><div>
 <div class="canvas" style="width:${width}px;height:${height}px">
 <svg width="${width}" height="${height}" aria-hidden="true">${drawLines(lines)}</svg>
@@ -880,6 +881,7 @@ const actions = {
     scrollTo(0, 0);
     $('#search').focus();
   },
+  'find-me': () => zoomTo(app.data.me),
   close: closeSheet,
   'pin-list': openPins,
   'create-pin': (button) => savePin(button, false),
@@ -980,9 +982,58 @@ function zoomTree(value, point, x, y) {
   tree.scrollTop += box.top + point.y * zoom - y;
 }
 
+const GLIDE_MS = 900;
+let glide = 0;
+let gliding = false;
+
+/** Pokok bergerak dan membesar sehingga orang itu berada di tengah kotak, kemudian gambarnya berdenyut. */
+function zoomTo(id) {
+  const tree = $('#tree');
+  const node = tree?.querySelector(`[data-person="${CSS.escape(id)}"]`);
+  if (!node) return;
+  stopGrowing();
+  scrollTo(0, 0);
+  const run = (glide += 1);
+  const point = { x: node.offsetLeft + node.offsetWidth / 2, y: node.offsetTop + node.offsetHeight / 2 };
+  const from = Number(tree.dataset.zoomed);
+  const to = Math.max(1, app.fit);
+  const box = tree.firstElementChild.getBoundingClientRect();
+  const [startX, startY] = [box.left + point.x * from, box.top + point.y * from];
+  const place = (part) => {
+    const zoom = from * (to / from) ** part;
+    scaleTree(zoom);
+    const frame = tree.getBoundingClientRect();
+    const mix = (a, b) => a + (b - a) * part;
+    zoomTree(zoom, point, mix(startX, frame.left + frame.width / 2), mix(startY, frame.top + frame.height / 2));
+  };
+  const finish = () => {
+    gliding = false;
+    place(1);
+    glaze();
+    node.classList.add('saya');
+    setTimeout(() => node.classList.remove('saya'), 2600);
+  };
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return finish();
+  tree.style.removeProperty('--lens');
+  gliding = true;
+  let began;
+  const step = (now) => {
+    if (run !== glide || !tree.isConnected) return;
+    began ??= now;
+    const t = Math.min(1, (now - began) / GLIDE_MS);
+    if (t === 1) finish();
+    else {
+      place(t < 0.5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2);
+      requestAnimationFrame(step);
+    }
+  };
+  requestAnimationFrame(step);
+}
+
 const stopGrowing = () => view.classList.remove('masuk', 'tumbuh');
 
 function setZoom(value) {
+  glide += 1;
   stopGrowing();
   const box = $('#tree').getBoundingClientRect();
   const [x, y] = [box.left + box.width / 2, box.top + box.height / 2];
@@ -1001,7 +1052,14 @@ const between = ([a, b]) => ({
 view.addEventListener(
   'touchstart',
   (event) => {
-    if (event.touches.length !== 2 || !event.target.closest('#tree')) return;
+    if (!event.target.closest('#tree')) return;
+    // Sentuhan menghentikan gerakan "Cari saya" supaya jari sentiasa mengawal pokok.
+    if (gliding) {
+      gliding = false;
+      glide += 1;
+      glaze();
+    }
+    if (event.touches.length !== 2) return;
     if (event.cancelable) event.preventDefault();
     stopGrowing();
     const { x, y, gap } = between(event.touches);
@@ -1050,6 +1108,7 @@ document.addEventListener('click', (event) => {
     render();
     scrollTo(0, 0);
   } else if (zoom) setZoom(zoom);
+
   else if (personId) openPerson(person(personId));
   else if (photoId) openPhoto(photoId);
   else actions[button.dataset.do]?.(button);
