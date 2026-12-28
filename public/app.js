@@ -1,4 +1,4 @@
-import { esc, hero, icon, initials, photoUrl } from './art.js';
+import { esc, hero, icon, initials, nextFace, photoUrl } from './art.js';
 import { glaze } from './glass.js';
 import { cropper, shrink } from './photo.js';
 import { below, CENTRE, family, founders, layout, parentsOf, ROW } from './tree.js';
@@ -302,6 +302,15 @@ function render() {
   if (scroll && $('#tree')) [$('#tree').scrollLeft, $('#tree').scrollTop] = scroll;
   glaze();
 }
+
+const onHome = () => app.open && app.tab === 'utama' && !sheet.open && !document.hidden;
+
+// Gambar pada pokok di Utama bertukar satu demi satu, supaya semua orang dapat giliran.
+setInterval(() => {
+  if (onHome() && !view.classList.contains('masuk') && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    nextFace(app.data.people, onHome).catch(console.error);
+  }
+}, 2500);
 
 let toastTimer;
 function toast(message) {
