@@ -1124,36 +1124,36 @@ function zoomTree(value, point, x, y) {
 }
 
 const GLIDE_MS = 900;
+const STEP_MS = 350;
 let glide = 0;
 let gliding = false;
+let goal = 0;
 
-/** Pokok bergerak dan membesar sehingga orang itu berada di tengah kotak, kemudian gambarnya berdenyut. */
-function zoomTo(id) {
+const middle = (box) => [box.left + box.width / 2, box.top + box.height / 2];
+
+/** Pokok bergerak dan membesar atau mengecil sehingga `point` berada di tengah kotak. Kotak turut berubah saiz. */
+function glideTo(to, point, time, done) {
   const tree = $('#tree');
-  const node = tree?.querySelector(`[data-person="${CSS.escape(id)}"]`);
-  if (!node) return;
   stopGrowing();
-  scrollTo(0, 0);
   const run = (glide += 1);
-  const point = { x: node.offsetLeft + node.offsetWidth / 2, y: node.offsetTop + node.offsetHeight / 2 };
   const from = Number(tree.dataset.zoomed);
-  const to = Math.max(1, app.fit);
+  goal = to;
   const box = tree.firstElementChild.getBoundingClientRect();
   const [startX, startY] = [box.left + point.x * from, box.top + point.y * from];
   const place = (part) => {
     const zoom = from * (to / from) ** part;
     scaleTree(zoom);
-    const frame = tree.getBoundingClientRect();
+    const [x, y] = middle(tree.getBoundingClientRect());
     const mix = (a, b) => a + (b - a) * part;
-    zoomTree(zoom, point, mix(startX, frame.left + frame.width / 2), mix(startY, frame.top + frame.height / 2));
+    zoomTree(zoom, point, mix(startX, x), mix(startY, y));
   };
   const finish = () => {
     gliding = false;
     place(1);
     glaze();
-    node.classList.add('saya');
-    setTimeout(() => node.classList.remove('saya'), 2600);
+    done?.();
   };
+  if (Math.abs(to / from - 1) < 0.001 && !done) return finish();
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return finish();
   tree.style.removeProperty('--lens');
   gliding = true;
@@ -1161,7 +1161,7 @@ function zoomTo(id) {
   const step = (now) => {
     if (run !== glide || !tree.isConnected) return;
     began ??= now;
-    const t = Math.min(1, (now - began) / GLIDE_MS);
+    const t = Math.min(1, (now - began) / time);
     if (t === 1) finish();
     else {
       place(t < 0.5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2);
@@ -1171,15 +1171,27 @@ function zoomTo(id) {
   requestAnimationFrame(step);
 }
 
+/** Zum kepada seseorang, kemudian gambarnya berdenyut. */
+function zoomTo(id) {
+  const node = $('#tree')?.querySelector(`[data-person="${CSS.escape(id)}"]`);
+  if (!node) return;
+  scrollTo(0, 0);
+  const point = { x: node.offsetLeft + node.offsetWidth / 2, y: node.offsetTop + node.offsetHeight / 2 };
+  glideTo(Math.max(1, app.fit), point, GLIDE_MS, () => {
+    node.classList.add('saya');
+    setTimeout(() => node.classList.remove('saya'), 2600);
+  });
+}
+
 const stopGrowing = () => view.classList.remove('masuk', 'tumbuh');
 
 function setZoom(value) {
-  glide += 1;
-  stopGrowing();
-  const box = $('#tree').getBoundingClientRect();
-  const [x, y] = [box.left + box.width / 2, box.top + box.height / 2];
-  zoomTree(value === 'fit' ? app.fit : $('#tree').dataset.zoomed * value, treePoint(x, y), x, y);
-  glaze();
+  const tree = $('#tree');
+  const { width, height, zoomed } = tree.dataset;
+  if (value === 'fit') return glideTo(app.fit, { x: width / 2, y: height / 2 }, GLIDE_MS);
+  // Tekanan berturut-turut dikira dari zum yang dituju, bukan dari tengah-tengah gerakan.
+  const next = (gliding ? goal : Number(zoomed)) * value;
+  glideTo(Math.min(MAX_ZOOM, Math.max(app.fit, next)), treePoint(...middle(tree.getBoundingClientRect())), STEP_MS);
 }
 
 let pinch = null;
