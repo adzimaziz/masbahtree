@@ -71,6 +71,8 @@ beforeEach(async () => {
   await add('DUA', { spouse: id.PAKSU });
   await add('ANAK SATU', { parent: id.SATU });
   await add('ANAK DUA', { parent: id.DUA });
+  // Ahli lama, sebelum PIN dicipta secara automatik.
+  await DB.prepare('DELETE FROM pins').run();
 });
 
 const UMI = ['ANAK', 'AYAH', 'CUCU', 'MENANTU', 'UMI'];
@@ -223,6 +225,22 @@ test('an old edit link stops once the person has their own PIN', async () => {
   assert.equal((await ahli('PUT', `people/${id.PAKSU}`, { name: 'Paksu', version: 1 }, link)).status, 200);
   await pinFor('PAKSU');
   assert.equal((await ahli('PUT', `people/${id.PAKSU}`, { name: 'Paksu', version: 2 }, link)).status, 403);
+});
+
+test('a new member gets a working PIN at once, whoever adds them', async () => {
+  const umi = await enter('UMI');
+  const anak = await login(secrets.ANAK_PIN);
+  for (const call of [admin, umi, anak]) {
+    const added = (await call('POST', 'people', { name: 'Baru', parent: id.CUCU })).data;
+    assert.deepEqual(Object.keys(added), ['id']);
+    const { pin } = (await state(umi)).people.find((p) => p.id === added.id);
+    assert.match(pin, /^\d{8}$/);
+    assert.equal((await state(await login(pin))).me, added.id);
+    const seen = (await state(anak)).people.find((p) => p.id === added.id);
+    assert.deepEqual(['pin' in seen, seen.hasPin], [false, true]);
+  }
+  const late = (await admin('POST', 'people', { name: 'Arwah', parent: id.CUCU, dead: true })).data.id;
+  assert.equal((await state(admin)).people.find((p) => p.id === late).pin, null);
 });
 
 test('a forged personal session is refused', async () => {

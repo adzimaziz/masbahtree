@@ -16,6 +16,8 @@ Semua langkah boleh dibuat dalam browser phone, di [dashboard Cloudflare](https:
    - `AHLI_PIN`: untuk ahli lain. Tengok sahaja, tidak boleh ubah apa-apa.
 4. Buka link `workers.dev` yang diberi dan kongsi dengan keluarga.
 
+Untuk guna domain sendiri, buka Worker itu di Cloudflare, **Settings**, **Domains & Routes**, **Add**, **Custom Domain**. Link yang dihantar ikut alamat yang sedang dibuka, dan link `workers.dev` lama terus berfungsi. Setiap alamat ada sesi sendiri, jadi PIN perlu dimasukkan sekali lagi di alamat baru.
+
 Kalau deploy gagal dengan ralat kebenaran D1, token build perlu kebenaran tambahan: cipta API token dengan kebenaran asal Workers Builds serta **D1: Edit**, pilih token itu dalam **Settings**, **Builds**, dan deploy semula.
 
 Kalau merge ke `main` tidak mencetuskan build, app GitHub Cloudflare mungkin belum ada akses kepada repo ini. Buka [Installed GitHub Apps](https://github.com/settings/installations), beri **Cloudflare Workers and Pages** akses kepada `masbahtree`, dan sambung semula repo di Cloudflare, **Settings**, **Build**. Nama Worker mesti `masbahtree`, sama seperti dalam `wrangler.jsonc`.
@@ -34,7 +36,7 @@ Untuk tukar PIN, ubah secret yang sama. Semua yang masuk dengan PIN lama perlu m
 
 ### PIN peribadi
 
-Setiap ahli boleh ada PIN 8 digit sendiri, dicipta oleh apps dari halaman ahli itu atau **Ahli**, **Senarai PIN**. "Keluarga sendiri" bermaksud dirinya, pasangannya dan semua keturunannya, termasuk menantu. Server menyemaknya pada setiap permintaan (`branch` dan `pinBranch` dalam `src/people.js`).
+Setiap ahli baru mendapat PIN 8 digit sendiri sebaik sahaja disimpan, kecuali yang sudah meninggal. Untuk ahli lama, tekan **Cipta PIN** di halamannya atau dalam **Ahli**, **Senarai PIN**. "Keluarga sendiri" bermaksud dirinya, pasangannya dan semua keturunannya, termasuk menantu. Server menyemaknya pada setiap permintaan (`branch` dan `pinBranch` dalam `src/people.js`).
 
 - Menantu mengurus anak daripada perkahwinannya sahaja, dan pasangannya. Selepas bercerai, dia kekal dengan anak-anaknya tetapi bukan bekas pasangannya.
 - PIN hanya boleh dilihat oleh orang yang aksesnya sudah merangkumi semua yang dibuka oleh PIN itu.

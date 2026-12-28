@@ -154,6 +154,8 @@ test('a sent link lets the third level edit that one page, and nothing else', as
   const ahli = await member(AHLI);
   const atuk = await add(anak, { name: 'Atuk' });
   const id = await add(anak, { name: 'Ayah', parent: atuk, born: 1970 });
+  // Link berkunci hanya untuk ahli lama yang belum ada PIN sendiri.
+  await (await server.getWorker().getEnv()).DB.prepare('DELETE FROM pins').run();
   assert.equal((await ahli('GET', `people/${id}/link`)).status, 403);
   const { key } = (await anak('GET', `people/${id}/link`)).data;
   const link = { 'X-Link-Key': key };
