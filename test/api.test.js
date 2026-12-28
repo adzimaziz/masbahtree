@@ -102,9 +102,9 @@ test('only the person who added someone, or an admin, can delete, and never a pa
   assert.equal((await admin('DELETE', `people/${ayah}`)).status, 200);
 });
 
-test('portraits are replaced and album photos belong to the uploader', async () => {
+test('portraits are replaced, and only the admin manages the album', async () => {
   const call = await member();
-  const other = await member();
+  const admin = await member(ADMIN);
   const id = await add(call, { name: 'Ayah' });
   const first = (await call('PUT', `people/${id}/photo`, JPEG)).data.id;
   const got = await call('GET', `photos/${first}`);
@@ -114,10 +114,13 @@ test('portraits are replaced and album photos belong to the uploader', async () 
   assert.equal((await call('GET', `photos/${first}`)).status, 404);
   assert.equal((await call('GET', 'state')).data.people[0].photo, second);
 
-  assert.equal((await call('POST', 'album', new Uint8Array([60, 115, 118, 103]))).status, 400);
-  const pic = (await call('POST', 'album', JPEG)).data.id;
-  assert.equal((await other('DELETE', `album/${pic}`)).status, 403);
-  assert.equal((await call('DELETE', `album/${pic}`)).status, 200);
+  assert.equal((await admin('POST', 'album', new Uint8Array([60, 115, 118, 103]))).status, 400);
+  const pic = (await admin('POST', 'album', JPEG)).data.id;
+  assert.equal((await call('POST', 'album', JPEG)).status, 403);
+  assert.equal((await call('DELETE', `album/${pic}`)).status, 403);
+  const { can, album } = (await call('GET', 'state')).data;
+  assert.deepEqual([can.includes('album'), album[0].id, album[0].canDelete], [false, pic, false]);
+  assert.equal((await admin('DELETE', `album/${pic}`)).status, 200);
 });
 
 test('the third level can look at everything and change nothing', async () => {
@@ -125,7 +128,7 @@ test('the third level can look at everything and change nothing', async () => {
   const ahli = await member(AHLI);
   const id = await add(anak, { name: 'Ayah', phone: '012' });
   const portrait = (await anak('PUT', `people/${id}/photo`, JPEG)).data.id;
-  const pic = (await anak('POST', 'album', JPEG)).data.id;
+  const pic = (await (await member(ADMIN))('POST', 'album', JPEG)).data.id;
 
   const attempts = [
     ['POST', 'people', { name: 'Baru' }],

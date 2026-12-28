@@ -28,8 +28,8 @@ Untuk tukar PIN, ubah secret yang sama. Semua yang masuk dengan PIN lama perlu m
 | --- | --- | --- | --- |
 | Tengok pokok, maklumat ahli dan album | Ya | Ya | Ya |
 | Tambah ahli dan ubah maklumat atau gambar | Ya | Ya | Tidak |
-| Tambah gambar album | Ya | Ya | Tidak |
-| Buang ahli atau gambar | Semua | Yang ditambah dari phone sendiri | Tidak |
+| Tambah atau buang gambar album | Ya | Tidak | Tidak |
+| Buang ahli | Semua | Yang ditambah dari phone sendiri | Tidak |
 
 Admin dan anak-anak boleh buka seorang ahli dan tekan **Hantar link halaman ini**. Penerima masukkan `AHLI_PIN`, kemudian boleh ubah nama, gambar, no telefon, alamat dan nota pada halaman itu sahaja. Link itu ditandatangani oleh server, jadi tidak boleh direka untuk orang lain. Sesiapa yang dapat link itu dan ada PIN boleh mengubah halaman tersebut.
 
